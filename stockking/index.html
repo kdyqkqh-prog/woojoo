@@ -1638,8 +1638,15 @@
       return Number.isFinite(v) && v >= 0 ? v : d;
     }
 
+    const _rawCashStr = localStorage.getItem('tg_cash');
     let cash = loadNum('tg_cash', START_CASH);
-    if (cash > 0 && cash < 20_000_000) cash = START_CASH; // auto-upgrade old 100만원 wallet to 1억 start!
+    // 구버전(시드 100만 원 시대) 지갑을 1억으로 올려주는 마이그레이션 — 최초 1회만(tg_seed_mig).
+    // 예전엔 조건 없이 매번 cash<2000만이면 1억으로 덮어써서, 매수·증거금으로 현금이 2000만 원 미만이 된 정상 상태가
+    // 새로고침 때 1억으로 복원(자산 중복)되는 문제가 있었다.
+    if (localStorage.getItem('tg_seed_mig') !== '1') {
+      if (_rawCashStr !== null && cash > 0 && cash < 20_000_000) cash = START_CASH;
+      try { localStorage.setItem('tg_seed_mig', '1'); } catch (e) {}
+    }
     let wins = loadNum('tg_wins', 0);
     let losses = loadNum('tg_losses', 0);
     let bestAsset = Math.max(START_CASH, loadNum('tg_best', START_CASH));
