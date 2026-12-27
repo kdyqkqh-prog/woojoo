@@ -1649,10 +1649,19 @@
       if (rawH) tradeHist = JSON.parse(rawH);
       if (!Array.isArray(tradeHist)) tradeHist = [];
     } catch (e) { tradeHist = []; }
-    if (cash <= 0) cash = START_CASH;
+    if (cash <= 0) {
+      // 지정매수 증거금으로 현금 전액이 묶여 있는 경우엔 0원이 정상이므로 1억으로 덮어쓰지 않는다(중복 자산 방지)
+      let _escLocked = 0;
+      try {
+        const _po = JSON.parse(localStorage.getItem('tg_orders') || 'null');
+        if (_po && _po.limBuy) _escLocked = Number(_po.limBuy.reserved) || 0;
+      } catch (e) {}
+      if (!(_escLocked > 0)) cash = START_CASH;
+    }
 
-    function addHist(type, stockName, lev, pct, amt, pnlVal, pnlPct) {
-      const nowMs = Date.now();
+    function addHist(type, stockName, lev, pct, amt, pnlVal, pnlPct, tsMs) {
+      // tsMs: 부재중 소급 체결처럼 실제 체결 시각(캔들 시각)을 기록해야 할 때 전달
+      const nowMs = (typeof tsMs === 'number' && Number.isFinite(tsMs)) ? tsMs : Date.now();
       const now = new Date(nowMs);
       const t = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
       // ts: 기간별 수익보고서(일간·주간·월간) 계산용 실제 epoch ms 타임스탬프
@@ -1962,6 +1971,25 @@
     let speed = 1; // 1, 3, 0(pause)
     let curId = 'NVDA';
     let pos = null; // { stockId, margin, lev, entryPrice, qty }
+    // ── 💾 보유 종목 복원 (tg_pos): 새로고침·앱 재실행 후에도 매수 포지션(종목·원금·레버리지·평단가)이 그대로 남도록 ──
+    function loadSavedPos() {
+      try {
+        const raw = localStorage.getItem('tg_pos');
+        if (!raw) return null;
+        const p = JSON.parse(raw);
+        if (!p || typeof p !== 'object') return null;
+        const stockId = typeof p.stockId === 'string' ? p.stockId : '';
+        const margin = Number(p.margin);
+        const lev = Number(p.lev);
+        const entryPrice = Number(p.entryPrice);
+        if (!stockId || !STOCK_DEFS.some(d => d.id === stockId)) return null;
+        if (!Number.isFinite(margin) || margin <= 0) return null;
+        if (!Number.isFinite(entryPrice) || entryPrice <= 0) return null;
+        const safeLev = Number.isFinite(lev) && lev >= 1 ? lev : 1;
+        return { stockId, margin, lev: safeLev, entryPrice };
+      } catch (e) { return null; }
+    }
+    pos = loadSavedPos();
     let newsBoost = {}; // { [id]: { dir: +1|-1, ticks: n } }
     let tickCount = 0;
     let lastNewsStockId = 'SPCX';
@@ -2409,10 +2437,20 @@
     }
 
     function saveStats() {
-      localStorage.setItem('tg_cash', String(Math.round(cash)));
-      localStorage.setItem('tg_wins', String(wins));
-      localStorage.setItem('tg_losses', String(losses));
-      localStorage.setItem('tg_best', String(Math.round(bestAsset)));
+      // 💾 현금·전적·최고자산 + 보유 종목(tg_pos) + 예약 주문/증거금(tg_orders)을 한 번에 저장.
+      // 앱 종료·새로고침 직후(beforeunload/pagehide/visibilitychange)에도 호출되므로 절대 throw 하지 않는다.
+      try {
+        localStorage.setItem('tg_cash', String(Math.round(cash)));
+        localStorage.setItem('tg_wins', String(wins));
+        localStorage.setItem('tg_losses', String(losses));
+        localStorage.setItem('tg_best', String(Math.round(bestAsset)));
+        localStorage.setItem('tg_last_ts', String(Date.now())); // 마지막으로 앱이 살아 있던 시각 (부재중 소급 체결 시작점)
+        if (pos) localStorage.setItem('tg_pos', JSON.stringify(pos));
+        else localStorage.removeItem('tg_pos');
+      } catch (e) {}
+      try {
+        if (typeof pendingOrders !== 'undefined' && pendingOrders) localStorage.setItem('tg_orders', JSON.stringify(pendingOrders));
+      } catch (e) {}
     }
 
     function fmtWon(n) {
@@ -2693,6 +2731,7 @@
     let lastAttendUiCheck = 0;
     function stepMarket() {
       const nowMs = Date.now();
+      try { localStorage.setItem('tg_last_ts', String(nowMs)); } catch (e) {} // 심장박동: 살아 있던 마지막 시각
       if (nowMs - lastAttendUiCheck > 15000) { lastAttendUiCheck = nowMs; syncAttendUi(); } // 자정 지나면 출석 버튼 자동 갱신
       const nowTick = Math.max(MAX_BASE_BARS + 10, Math.floor((nowMs - EPOCH_MS) / TICK_MS));
       const secLeft = Math.max(0, 60 - Math.floor(((nowMs - EPOCH_MS) % TICK_MS) / 1000));
@@ -3653,6 +3692,7 @@
       try {
         localStorage.setItem('tg_history', '[]');
         localStorage.setItem('tg_orders', JSON.stringify(pendingOrders));
+        localStorage.removeItem('tg_pos');
         localStorage.setItem('tg_lev_unlocks', JSON.stringify([1]));
         localStorage.setItem('tg_skin_owned', '[]');
         localStorage.setItem('tg_skin_eq', '');
@@ -4246,12 +4286,32 @@
     }
 
     // Feature 1: Pending limit buy & Auto TP/SL orders (checked on every live price tick!)
+    // ── 예약 주문 복원 (tg_orders): 지정가 매수(증거금 묶임)·익절(TP)·손절(SL)을 새로고침 후에도 그대로 유지 ──
     let pendingOrders = { limBuy: null, tp: null, sl: null };
     try {
       const ro = localStorage.getItem('tg_orders');
-      if (ro) pendingOrders = JSON.parse(ro);
+      if (ro) {
+        const po = JSON.parse(ro);
+        if (po && typeof po === 'object') {
+          const hasStock = (id) => typeof id === 'string' && STOCK_DEFS.some(d => d.id === id);
+          const okBase = (o) => o && typeof o === 'object' && hasStock(o.id) && Number.isFinite(Number(o.price)) && Number(o.price) > 0;
+          const pctOf = (v, dflt) => { const n = Number(v); return Number.isFinite(n) ? Math.max(1, Math.min(100, n)) : dflt; };
+          pendingOrders = {
+            limBuy: okBase(po.limBuy) ? {
+              id: po.limBuy.id,
+              price: Number(po.limBuy.price),
+              pct: pctOf(po.limBuy.pct, 50),
+              reserved: Math.max(0, Math.round(Number(po.limBuy.reserved) || 0)),
+              lev: Number.isFinite(Number(po.limBuy.lev)) && Number(po.limBuy.lev) >= 1 ? Number(po.limBuy.lev) : 1,
+              createdAt: Number.isFinite(Number(po.limBuy.createdAt)) ? Number(po.limBuy.createdAt) : 0
+            } : null,
+            tp: okBase(po.tp) ? { id: po.tp.id, price: Number(po.tp.price), pct: pctOf(po.tp.pct, 100), createdAt: Number.isFinite(Number(po.tp.createdAt)) ? Number(po.tp.createdAt) : 0 } : null,
+            sl: okBase(po.sl) ? { id: po.sl.id, price: Number(po.sl.price), pct: pctOf(po.sl.pct, 100), createdAt: Number.isFinite(Number(po.sl.createdAt)) ? Number(po.sl.createdAt) : 0 } : null
+          };
+        }
+      }
     } catch (e) {}
-    function saveOrders() { localStorage.setItem('tg_orders', JSON.stringify(pendingOrders)); }
+    function saveOrders() { try { localStorage.setItem('tg_orders', JSON.stringify(pendingOrders)); } catch (e) {} }
 
     function renderOrdersUi() {
       const list = document.getElementById('ordList');
@@ -4278,61 +4338,168 @@
       }
     }
 
+    // ── 예약 주문 체결 공통 로직 (실시간 체크와 부재중 소급 체결이 똑같은 계산·기록을 쓰도록 분리) ──
+    function fillLimBuyOrder(o, fillPrice, fillTs, silent) {
+      if (!o || !market[o.id]) return false;
+      const amt = o.reserved || Math.min(cash, cash * (Math.max(1, Math.min(100, Number(o.pct || 50))) / 100));
+      if (!o.reserved) cash -= amt; // legacy order fallback
+      const oLev = o.lev || 1;
+      pos = { stockId: o.id, margin: amt, lev: oLev, entryPrice: fillPrice };
+      addFav(o.id);
+      addHist('매수', market[o.id].def.name, oLev, o.pct || 50, amt, null, null, fillTs);
+      pendingOrders.limBuy = null;
+      if (!silent) {
+        speakOrderFilled(); // 예약 지정매수 체결 음성
+        showToast(`🎯 지정매수 체결! ${market[o.id].def.name} ${fmtWon(amt)} (${fmtPrice(fillPrice)})${oLev > 1 ? ` · ${oLev}×` : ''}`);
+      }
+      return true;
+    }
+    function fillTpOrder(fillPrice, fillTs, silent) {
+      if (!pos || !pendingOrders.tp) return false;
+      const usePct = Math.max(1, Math.min(100, Number(pendingOrders.tp.pct || 100)));
+      const stName = market[pos.stockId].def.name;
+      const rawPct = (fillPrice - pos.entryPrice) / pos.entryPrice;
+      const pnl = pos.margin * rawPct * pos.lev;
+      const equity = Math.max(0, pos.margin + pnl);
+      const sellEq = equity * (usePct / 100);
+      const sellPnl = pnl * (usePct / 100);
+      const sellMargin = pos.margin * (usePct / 100);
+      cash += sellEq;
+      if (sellPnl >= 0) wins++; else losses++;
+      addHist('익절', stName, pos.lev, usePct, sellMargin, sellPnl, sellPnl / Math.max(1, sellMargin), fillTs);
+      if (usePct >= 99.9) { pos = null; pendingOrders.sl = null; } else { pos.margin -= sellMargin; }
+      pendingOrders.tp = null;
+      if (!silent) {
+        speakOrderFilled(); // 예약 자동 익절(TP) 체결 음성
+        showToast(`🎉 자동 익절 ${usePct}%! ${stName} (+${fmtWon(sellPnl)})`);
+      }
+      return true;
+    }
+    function fillSlOrder(fillPrice, fillTs, silent) {
+      if (!pos || !pendingOrders.sl) return false;
+      const usePct = Math.max(1, Math.min(100, Number(pendingOrders.sl.pct || 100)));
+      const stName = market[pos.stockId].def.name;
+      const rawPct = (fillPrice - pos.entryPrice) / pos.entryPrice;
+      const pnl = pos.margin * rawPct * pos.lev;
+      const equity = Math.max(0, pos.margin + pnl);
+      const sellEq = equity * (usePct / 100);
+      const sellPnl = pnl * (usePct / 100);
+      const sellMargin = pos.margin * (usePct / 100);
+      cash += sellEq;
+      if (sellPnl >= 0) wins++; else losses++;
+      addHist('손절', stName, pos.lev, usePct, sellMargin, sellPnl, sellPnl / Math.max(1, sellMargin), fillTs);
+      if (usePct >= 99.9) { pos = null; pendingOrders.tp = null; } else { pos.margin -= sellMargin; }
+      pendingOrders.sl = null;
+      if (!silent) {
+        speakOrderFilled(); // 예약 자동 손절(SL) 체결 음성
+        showToast(`🛡️ 자동 손절 ${usePct}%! ${stName} (${fmtWon(sellPnl)})`);
+      }
+      return true;
+    }
+
     function checkAutoOrders() {
       let changed = false;
       if (pendingOrders.limBuy && !pos) {
         const o = pendingOrders.limBuy;
         const cp = currentPrice(o.id);
-        if (cp <= o.price) {
-          const amt = o.reserved || Math.min(cash, cash * (Math.max(1, Math.min(100, Number(o.pct || 50))) / 100));
-          if (!o.reserved) cash -= amt; // legacy order fallback
-          const oLev = o.lev || 1;
-          pos = { stockId: o.id, margin: amt, lev: oLev, entryPrice: cp };
-          addFav(o.id);
-          addHist('매수', market[o.id].def.name, oLev, o.pct || 50, amt, null, null);
-          speakOrderFilled(); // 예약 지정매수 체결 음성
-          showToast(`🎯 지정매수 체결! ${market[o.id].def.name} ${fmtWon(amt)} (${fmtPrice(cp)})${oLev > 1 ? ` · ${oLev}×` : ''}`);
-          pendingOrders.limBuy = null;
-          changed = true;
-        }
+        if (cp <= o.price && fillLimBuyOrder(o, cp, Date.now(), false)) changed = true;
       }
       if (pos && pendingOrders.tp && pos.stockId === pendingOrders.tp.id) {
         const cp = currentPrice(pos.stockId);
-        if (cp >= pendingOrders.tp.price) {
-          const usePct = Math.max(1, Math.min(100, Number(pendingOrders.tp.pct || 100)));
-          const { pnl, equity } = calcPosPnl();
-          const sellEq = equity * (usePct / 100);
-          const sellPnl = pnl * (usePct / 100);
-          const sellMargin = pos.margin * (usePct / 100);
-          cash += sellEq;
-          if (sellPnl >= 0) wins++; else losses++;
-          addHist('익절', market[pos.stockId].def.name, pos.lev, usePct, sellMargin, sellPnl, sellPnl / Math.max(1, sellMargin));
-          speakOrderFilled(); // 예약 자동 익절(TP) 체결 음성
-          showToast(`🎉 자동 익절 ${usePct}%! ${market[pos.stockId].def.name} (+${fmtWon(sellPnl)})`);
-          if (usePct >= 99.9) { pos = null; pendingOrders.sl = null; } else { pos.margin -= sellMargin; }
-          pendingOrders.tp = null;
-          changed = true;
-        }
+        if (cp >= pendingOrders.tp.price && fillTpOrder(cp, Date.now(), false)) changed = true;
       }
       if (pos && pendingOrders.sl && pos.stockId === pendingOrders.sl.id) {
         const cp = currentPrice(pos.stockId);
-        if (cp <= pendingOrders.sl.price) {
-          const usePct = Math.max(1, Math.min(100, Number(pendingOrders.sl.pct || 100)));
-          const { pnl, equity } = calcPosPnl();
-          const sellEq = equity * (usePct / 100);
-          const sellPnl = pnl * (usePct / 100);
-          const sellMargin = pos.margin * (usePct / 100);
-          cash += sellEq;
-          if (sellPnl >= 0) wins++; else losses++;
-          addHist('손절', market[pos.stockId].def.name, pos.lev, usePct, sellMargin, sellPnl, sellPnl / Math.max(1, sellMargin));
-          speakOrderFilled(); // 예약 자동 손절(SL) 체결 음성
-          showToast(`🛡️ 자동 손절 ${usePct}%! ${market[pos.stockId].def.name} (${fmtWon(sellPnl)})`);
-          if (usePct >= 99.9) { pos = null; pendingOrders.tp = null; } else { pos.margin -= sellMargin; }
-          pendingOrders.sl = null;
-          changed = true;
-        }
+        if (cp <= pendingOrders.sl.price && fillSlOrder(cp, Date.now(), false)) changed = true;
       }
       if (changed) { saveOrders(); saveStats(); renderOrdersUi(); }
+    }
+
+    // ── 🕒 부재중(앱을 꺼 둔 동안) 예약 주문 소급 체결 ──
+    // 이 게임의 1분봉은 벽시계 틱(t = floor((시각-EPOCH)/60초))의 결정론 함수라서, 앱이 꺼져 있던 구간의 봉을
+    // 차트와 똑같은 공식(genOneGlobalBar)으로 다시 계산해
+    //   지정가 매수: 봉 저가 ≤ 지정가 → 지정가에 체결
+    //   익절(TP):    봉 고가 ≥ 익절가 → 익절가에 체결
+    //   손절(SL):    봉 저가 ≤ 손절가 → 손절가에 체결 (같은 봉에서 TP·SL이 둘 다 닿으면 보수적으로 SL 우선)
+    // 을 시간순으로 검사한다. 활성 주문이 걸린 종목만 계산하고, 최대 7일(10,080봉)까지 소급한다.
+    const BACKFILL_MAX_TICKS = 10_080; // 7일치 1분봉
+    function buildBackfillCandles(def, stockIdx, fromTick, toTick) {
+      const beforeTick = Math.max(0, fromTick - 1);
+      const chartAnchor = Math.floor((toTick - MAX_BASE_BARS) / 1440) * 1440; // 재접속 직후 차트(buildSyncedStock)와 같은 앵커
+      const oldAnchor = Math.floor((beforeTick - MAX_BASE_BARS) / 1440) * 1440;
+      const anchor = Math.min(chartAnchor, oldAnchor); // 반나절 이상 꺼 둔 경우엔 축이 바뀌기 전 앵커부터 이어서 계산
+      const arr = [];
+      let p = def.base;
+      for (let t = anchor; t <= toTick; t++) {
+        const b = genOneGlobalBar(def, stockIdx, p, t);
+        if (t >= fromTick) arr.push({ t, h: b.h, l: b.l, c: b.c, ts: EPOCH_MS + t * TICK_MS });
+        p = b.c;
+      }
+      return arr;
+    }
+    function backfillPendingOrders() {
+      if (!pendingOrders || (!pendingOrders.limBuy && !pendingOrders.tp && !pendingOrders.sl)) return 0;
+      const nowMs = Date.now();
+      let lastTs = 0;
+      try { lastTs = Number(localStorage.getItem('tg_last_ts')) || 0; } catch (e) {}
+      if (!(lastTs > 0) || nowMs <= lastTs) return 0; // 마지막 저장 시각이 없으면(구버전 상태) 소급하지 않음
+      const endTick = currentGlobalTick();
+      const minAllowedTick = endTick - BACKFILL_MAX_TICKS;
+      const startTickOf = (o) => {
+        const fromMs = Math.max(Number(o.createdAt) || 0, lastTs);
+        return Math.max(minAllowedTick, Math.ceil((fromMs - EPOCH_MS) / TICK_MS));
+      };
+      const po = pendingOrders;
+      const hasPosOf = (id) => !!(pos && pos.stockId === id);
+      const ids = [];
+      if (po.limBuy && market[po.limBuy.id] && !ids.includes(po.limBuy.id)) ids.push(po.limBuy.id);
+      if (po.tp && hasPosOf(po.tp.id) && market[po.tp.id] && !ids.includes(po.tp.id)) ids.push(po.tp.id);
+      if (po.sl && hasPosOf(po.sl.id) && market[po.sl.id] && !ids.includes(po.sl.id)) ids.push(po.sl.id);
+      if (!ids.length) return 0;
+      const series = {};
+      let globalStart = Infinity;
+      ids.forEach((id) => {
+        let st = endTick + 1;
+        if (po.limBuy && po.limBuy.id === id) st = Math.min(st, startTickOf(po.limBuy));
+        if (po.tp && po.tp.id === id && hasPosOf(id)) st = Math.min(st, startTickOf(po.tp));
+        if (po.sl && po.sl.id === id && hasPosOf(id)) st = Math.min(st, startTickOf(po.sl));
+        if (st <= endTick) {
+          series[id] = buildBackfillCandles(market[id].def, market[id].idx, st, endTick);
+          if (st < globalStart) globalStart = st;
+        }
+      });
+      if (!Number.isFinite(globalStart)) return 0;
+      const ptr = {}; ids.forEach((id) => { ptr[id] = 0; });
+      const barAt = (id, t) => {
+        const arr = series[id];
+        if (!arr) return null;
+        while (ptr[id] < arr.length && arr[ptr[id]].t < t) ptr[id]++;
+        const b = arr[ptr[id]];
+        return (b && b.t === t) ? b : null;
+      };
+      const limStart = po.limBuy ? startTickOf(po.limBuy) : Infinity;
+      const tpStart = po.tp ? startTickOf(po.tp) : Infinity;
+      const slStart = po.sl ? startTickOf(po.sl) : Infinity;
+      let filled = 0;
+      for (let t = globalStart; t <= endTick; t++) {
+        // 1) 지정가 매수: 봉 저가가 지정가 이하로 닿으면 지정가에 체결 (보유 포지션 없을 때만)
+        if (po.limBuy && !pos && t >= limStart) {
+          const o = po.limBuy;
+          const b = barAt(o.id, t);
+          if (b && b.l <= o.price && fillLimBuyOrder(o, o.price, b.ts, true)) filled++;
+        }
+        // 2) 손절(SL) 먼저 — 같은 봉에서 TP·SL이 둘 다 닿으면 보수적으로 SL 우선
+        if (po.sl && pos && pos.stockId === po.sl.id && t >= slStart) {
+          const b = barAt(po.sl.id, t);
+          if (b && b.l <= po.sl.price && fillSlOrder(po.sl.price, b.ts, true)) filled++;
+        }
+        // 3) 익절(TP)
+        if (po.tp && pos && pos.stockId === po.tp.id && t >= tpStart) {
+          const b = barAt(po.tp.id, t);
+          if (b && b.h >= po.tp.price && fillTpOrder(po.tp.price, b.ts, true)) filled++;
+        }
+      }
+      return filled;
     }
 
     // Feature 3: Stock Community Board (종토방) with context-aware AI trader banter + user comments!
@@ -4812,6 +4979,8 @@
 
     document.getElementById('ovResetBtn').addEventListener('click', () => {
       cash = START_CASH; wins = 0; losses = 0; pos = null;
+      pendingOrders = { limBuy: null, tp: null, sl: null }; // 리셋 시 예약 주문·묶인 증거금도 함께 초기화
+      saveOrders();
       openOverlay._won = false;
       saveStats();
       document.getElementById('overlay').classList.remove('show');
@@ -5403,7 +5572,7 @@
       const reserved = Math.round(cash * (pct / 100));
       if (reserved < 10_000) return showToast('주문 가능 현금이 부족해요');
       cash -= reserved; // immediately lock escrow like a real brokerage!
-      pendingOrders.limBuy = { id: curId, price: val, pct, reserved, lev: leverage };
+      pendingOrders.limBuy = { id: curId, price: val, pct, reserved, lev: leverage, createdAt: Date.now() };
       saveStats(); saveOrders(); renderOrdersUi(); render();
       showToast(`${market[curId].def.name} ${fmtWon(reserved)} 예약 묶임 (≤${fmtPrice(val)})`);
     });
@@ -5412,8 +5581,8 @@
       const val = parsePriceInput('tpInput');
       const pct = Math.max(1, Math.min(100, Number(document.getElementById('tpPct').value) || 100));
       if (!val || val <= 0) return showToast('유효한 익절가를 입력해 주세요');
-      pendingOrders.tp = { id: pos.stockId, price: val, pct };
-      saveOrders(); renderOrdersUi();
+      pendingOrders.tp = { id: pos.stockId, price: val, pct, createdAt: Date.now() };
+      saveOrders(); saveStats(); renderOrdersUi();
       showToast(`자동 익절 ${fmtPrice(val)}원 (${pct}%) 설정!`);
     });
     document.getElementById('slBtn').addEventListener('click', () => {
@@ -5421,8 +5590,8 @@
       const val = parsePriceInput('slInput');
       const pct = Math.max(1, Math.min(100, Number(document.getElementById('slPct').value) || 100));
       if (!val || val <= 0) return showToast('유효한 손절가를 입력해 주세요');
-      pendingOrders.sl = { id: pos.stockId, price: val, pct };
-      saveOrders(); renderOrdersUi();
+      pendingOrders.sl = { id: pos.stockId, price: val, pct, createdAt: Date.now() };
+      saveOrders(); saveStats(); renderOrdersUi();
       showToast(`자동 손절 ${fmtPrice(val)}원 (${pct}%) 설정!`);
     });
 
@@ -5489,6 +5658,32 @@
     })();
 
     window.addEventListener('resize', drawChart);
+    // ── 💾 자동 저장 + 🕒 부재중 예약 주문 소급 체결 ──
+    // 앱/탭을 숨기거나 닫는 순간 현재 상태(현금·보유 종목·예약 주문/증거금·전적·tg_last_ts)를 즉시 저장하고,
+    // 다시 살아날 때 꺼져 있던 동안 닿은 예약 주문을 소급 체결한다.
+    function runOfflineBackfill(isStartup) {
+      try {
+        const n = backfillPendingOrders();
+        if (n > 0) {
+          saveOrders();
+          const eqNow = totalEquity();
+          if (eqNow > bestAsset) bestAsset = eqNow;
+          saveStats(); // tg_last_ts 갱신 → 새로고침해도 같은 주문이 다시 체결되지 않음
+          if (isStartup) setTimeout(() => showToast(`🕒 부재중 예약 주문 ${n}건이 체결됐어요!`), 1900);
+          else showToast(`🕒 부재중 예약 주문 ${n}건이 체결됐어요!`);
+        } else {
+          saveStats(); // tg_last_ts 갱신(정규화된 상태 저장)
+        }
+        return n;
+      } catch (e) { return 0; }
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') { try { saveStats(); } catch (e) {} }
+      else if (document.visibilityState === 'visible') { runOfflineBackfill(false); }
+    });
+    window.addEventListener('pagehide', () => { try { saveStats(); } catch (e) {} });
+    window.addEventListener('beforeunload', () => { try { saveStats(); } catch (e) {} });
+    window.addEventListener('focus', () => { runOfflineBackfill(false); });
     syncNickUi();
     syncAttendUi();
     syncVoiceUi();
@@ -5496,6 +5691,8 @@
     fetchServerHof();
     syncLiveVolume();
     setInterval(syncLiveVolume, 10000);
+    // 앱을 꺼 둔 동안 닿은 예약 주문을 결정론 1분봉으로 소급 체결 (그 결과를 render()가 화면에 반영)
+    runOfflineBackfill(true);
     render();
     restartLoop();
   </script>
