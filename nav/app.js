@@ -284,7 +284,13 @@
       });
     } catch (e) { console.warn('pos marker init failed', e); }
 
-    naver.maps.Event.addListener(S.map, 'dragstart', () => { S.follow = false; updateRecenter(); });
+    // 사용자가 지도를 직접 드래그할 때만 추종을 잠깐 해제 (◎ 내 위치 누르면 즉시 복귀)
+    naver.maps.Event.addListener(S.map, 'dragstart', () => {
+      S.follow = false;
+      followStopAnim();
+      updatePosMarker(S.pos.lat, S.pos.lng, S.pos.heading);
+      updateRecenter();
+    });
     naver.maps.Event.addListener(S.map, 'idle', () => {
       S.tilesLoaded = true;
       clearTimeout(S.moveTimer);
@@ -311,20 +317,22 @@
       if (S.route && S.navActive) {
         const base = drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed);
         const z = S.map.getZoom();
-        if (z < base) { S.follow = false; S.userZoom = null; }
-        else if (z > base) S.userZoom = z;
+        // 사용자가 확대·축소만 한 경우에도 추종은 유지 (해제는 드래그할 때만)
+        S.userZoom = (z !== base) ? clamp(z, 6, 20) : null;
         updateRecenter();
       }
     }, 320);
   }
 
   // 네이버 지도 뷰를 즉시(애니메이션 없이) 이동·줌
+  // updateBy는 내부적으로 진행 중인 transition을 멈추고 즉시 갱신한다 → morph/panTo 애니메이션 때문에 차가 밀리지 않음
   function mapSetView(lat, lng, zoom) {
     if (!S.map || S.mapFailed) return;
     const z = clamp(Math.round(zoom == null ? S.map.getZoom() : zoom), 1, 21);
     S.autoView = true;
     try {
       const c = new naver.maps.LatLng(lat, lng);
+      if (typeof S.map.stopTransition === 'function') { try { S.map.stopTransition(); } catch (e) { /* noop */ } }
       if (typeof S.map.updateBy === 'function') {
         S.map.updateBy(c, z);
       } else {
@@ -344,23 +352,90 @@
 
   function followZoomFor(speedKmh) {
     const base = drivingZoom(speedKmh);
-    return S.userZoom != null ? Math.max(base, S.userZoom) : base;
+    return S.userZoom != null ? clamp(S.userZoom, 6, 20) : base;
   }
 
-  // 내 차를 화면 세로 67.5% 지점(아래 1/3)에 두고, 헤딩 방향(동/서)으로 살짝 앞쪽을 본다.
+  // 내 차를 화면 가로 정확히 50% · 세로 67.5%(아래 1/3) 지점에 고정하고 지도만 이동시킨다.
+  // (헤딩에 따른 좌우 보정 없음 → 마커가 좌우로 흔들리지 않음)
   function applyFollowView(lat, lng, zoom) {
     if (!S.map || S.mapFailed) return;
-    let W = window.innerWidth, H = window.innerHeight;
+    let H = window.innerHeight;
     try {
       const size = S.map.getSize ? S.map.getSize() : null;
-      if (size && size.width && size.height) { W = size.width; H = size.height; }
+      if (size && size.height) H = size.height;
     } catch (e) { /* noop */ }
     const z = clamp(Math.round(zoom), 6, 20);
-    const hdg = ((S.pos.heading || 0) + 360) % 360;
-    const side = Math.sin(hdg * Math.PI / 180) * H * 0.06; // 진행 방향 쪽으로 약간 앞쪽
     const car = llToWorld(lat, lng, z);
-    const center = worldToLl(car.x + side, car.y - H * 0.175, z);
+    const center = worldToLl(car.x, car.y - H * 0.175, z); // 차 = 화면 (50%, 67.5%)
     mapSetView(center.lat, center.lng, z);
+  }
+
+  // 부드러운 추종: GPS/시뮬 위치가 갱신되면 그 사이를 짧게 보간해
+  // 마커는 (50%, 67.5%) 한 점에 고정한 채 지도가 연속적으로 이동한다.
+  const followAnim = { raf: 0, active: false, from: null, to: null, cur: null, curH: 0, last: null, lastH: 0, hFrom: 0, hTo: 0, zoom: 18, t0: 0, dur: 0, lastTick: 0 };
+
+  function followStopAnim() {
+    if (followAnim.raf) { try { cancelAnimationFrame(followAnim.raf); } catch (e) { /* noop */ } }
+    followAnim.raf = 0; followAnim.active = false; followAnim.cur = null; followAnim.last = null; followAnim.from = null; followAnim.to = null;
+  }
+
+  function angleLerp(a, b, k) {
+    const d = ((((b - a) % 360) + 540) % 360) - 180;
+    return (a + d * k + 360) % 360;
+  }
+
+  function followSmoothTo(lat, lng, heading, zoom) {
+    if (!S.map || S.mapFailed) { followStopAnim(); return; }
+    const fa = followAnim;
+    const hdg = (heading == null || isNaN(heading)) ? S.pos.heading || 0 : heading;
+    let from;
+    if (fa.active && fa.cur) from = fa.cur;
+    else if (fa.last) from = fa.last;
+    else from = { lat: lat, lng: lng };
+    const dist = hav(from.lat, from.lng, lat, lng);
+    fa.zoom = zoom;
+    fa.hFrom = fa.active && fa.cur ? fa.curH : (fa.last ? fa.lastH : hdg);
+    fa.hTo = hdg;
+    if (dist < 0.5) {
+      if (fa.raf) { try { cancelAnimationFrame(fa.raf); } catch (e) { /* noop */ } }
+      fa.raf = 0; fa.active = false; fa.cur = null;
+      updatePosMarker(lat, lng, hdg);
+      applyFollowView(lat, lng, zoom);
+      fa.last = { lat: lat, lng: lng }; fa.lastH = hdg;
+      return;
+    }
+    fa.from = { lat: from.lat, lng: from.lng };
+    fa.to = { lat: lat, lng: lng };
+    fa.t0 = performance.now();
+    fa.dur = clamp(dist * 45, 200, 900); // 50km/h·1Hz GPS ≈ 630ms
+    if (!fa.active) {
+      fa.active = true;
+      fa.lastTick = 0;
+      fa.raf = requestAnimationFrame(followAnimStep);
+    }
+  }
+
+  function followAnimStep(ts) {
+    const fa = followAnim;
+    fa.raf = 0;
+    if (!fa.active) return;
+    if (!S.follow || !S.route || !S.navActive || !fa.to) { fa.active = false; fa.cur = null; return; }
+    if (ts && fa.lastTick && ts - fa.lastTick < 30) { fa.raf = requestAnimationFrame(followAnimStep); return; } // ~30fps
+    if (ts) fa.lastTick = ts;
+    const k = clamp((performance.now() - fa.t0) / fa.dur, 0, 1);
+    const e = 1 - Math.pow(1 - k, 3); // easeOutCubic
+    const la = fa.from.lat + (fa.to.lat - fa.from.lat) * e;
+    const ln = fa.from.lng + (fa.to.lng - fa.from.lng) * e;
+    const hd = angleLerp(fa.hFrom, fa.hTo, e);
+    fa.cur = { lat: la, lng: ln }; fa.curH = hd;
+    updatePosMarker(la, ln, hd);
+    applyFollowView(la, ln, fa.zoom);
+    if (k < 1) {
+      fa.raf = requestAnimationFrame(followAnimStep);
+    } else {
+      fa.last = { lat: fa.to.lat, lng: fa.to.lng }; fa.lastH = fa.hTo;
+      fa.active = false; fa.cur = null;
+    }
   }
 
   // 현재 지도 화면의 위·경도 경계 (padFrac 만큼 여유)
@@ -1095,6 +1170,7 @@
   function fitRoute(route) {
     S.follow = true;
     S.userZoom = null;
+    followStopAnim();
     updateRecenter();
     if (!S.map || S.mapFailed) return;
     const bb = route.bbox;
@@ -1756,6 +1832,8 @@
     S.userZoom = null;
     updateRecenter();
     if (!S.map || S.mapFailed) return;
+    followStopAnim();
+    updatePosMarker(S.pos.lat, S.pos.lng, S.pos.heading);
     if (S.route && S.navActive) {
       applyFollowView(S.pos.lat, S.pos.lng, drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed));
     } else {
@@ -1779,10 +1857,13 @@
     opts = opts || {};
     if (heading != null && !isNaN(heading)) S.pos.heading = heading;
     S.pos.lat = lat; S.pos.lng = lng; S.pos.speed = speedKmh;
-    updatePosMarker(lat, lng, S.pos.heading);
+    const onRoute = !!(S.route && S.navActive);
+    const followDriving = !!(onRoute && S.follow && !opts.noCenter);
+    // 추종 주행 중에는 부드러운 보간 애니메이션(followSmoothTo)이 마커를 (50%, 67.5%)에 고정한 채 지도를 움직인다
+    if (!followDriving) updatePosMarker(lat, lng, S.pos.heading);
     updateHudSpeed(speedKmh);
 
-    if (S.route && S.navActive) {
+    if (onRoute) {
       const p = projectToLine(lat, lng, S.route.line, S.route.cum);
       if (p.lateral <= 120 && p.dist >= S.progress - 120) {
         S.progress = Math.min(S.route.totalDist, p.dist);
@@ -1800,9 +1881,9 @@
       updateCameraHud(speedKmh);
       updateBottomBar();
       updateRouteProgress();
-      if (S.follow && !opts.noCenter) {
-        // 클로즈업 주행 뷰: 내 차 하단 1/3 + 굵은 경로선
-        applyFollowView(lat, lng, followZoomFor(speedKmh));
+      if (followDriving) {
+        // 클로즈업 주행 뷰: 내 차는 화면 중앙 하단(50%, 67.5%)에 고정, 지도만 부드럽게 이동
+        followSmoothTo(lat, lng, S.pos.heading, followZoomFor(speedKmh));
       }
     } else {
       if (S.follow && S.map && !S.mapFailed) mapSetView(lat, lng, Math.max(S.map.getZoom(), 15));
@@ -2177,6 +2258,7 @@
   function stopNav() {
     if (!S.route && !S.navActive) { toast('진행 중인 안내가 없습니다'); return; }
     if (S.sim.on) stopSim(false);
+    followStopAnim();
     S.navActive = false;
     S.destination = null;
     S.route = null;
@@ -2524,9 +2606,9 @@
     if (S.sim.on) stopSim(false);
     if (isFinite(parsed.lat) && isFinite(parsed.lng)) {
       const nm = parsed.name || '목적지';
-      toast('📱 폰에서 전송됨: ' + nm, 5000);
+      toast('📱 폰에서 전송됨: ' + nm, 12000);
       const rt = await computeRoute({ name: nm, lat: parsed.lat, lng: parsed.lng }, null, { followNow: true });
-      if (rt) toast('📱 폰에서 전송됨: ' + nm, 5000);
+      if (rt) toast('📱 폰에서 전송됨: ' + nm, 12000);
       return;
     }
     const q = parsed.query;
@@ -2536,9 +2618,9 @@
     try { list = await searchPlaces(q); } catch (e) { list = []; }
     if (!list.length) { toast('📱 폰에서 전송됨: "' + q + '" — 검색 결과가 없습니다', 4500); return; }
     const place = list[0];
-    toast('📱 폰에서 전송됨: ' + place.name, 5000);
+    toast('📱 폰에서 전송됨: ' + place.name, 12000);
     const rt = await computeRoute({ name: place.name, lat: place.lat, lng: place.lng, sub: place.sub }, null, { followNow: true });
-    if (rt) toast('📱 폰에서 전송됨: ' + place.name, 5000);
+    if (rt) toast('📱 폰에서 전송됨: ' + place.name, 12000);
   }
 
   async function remoteSendTest() {
