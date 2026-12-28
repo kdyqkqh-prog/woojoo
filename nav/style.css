@@ -144,8 +144,8 @@ body.sb-collapsed .sidebar { display: none; }
 /* ---------- 🅿️ 주변 주차장 패널 (공영 / 민영·사설 2단) ---------- */
 .park-panel { width: min(430px, calc(100vw - var(--sb-w) - 16px)); }
 .park-sub { padding: 0 6px 9px; font-size: 14px; font-weight: 500; color: #9aa7ba; }
-.park-list { display: flex; flex-direction: column; gap: 13px; }
-.park-sec { display: flex; flex-direction: column; gap: 6px; }
+.park-list { display: flex; flex-direction: column; gap: 9px; }
+.park-sec { display: flex; flex-direction: column; gap: 4px; }
 .park-sec-head {
   display: flex; align-items: center; gap: 7px; padding: 1px 6px;
   font-size: 15px; font-weight: 700; letter-spacing: -.2px; color: #8ec5ff;
@@ -153,11 +153,11 @@ body.sb-collapsed .sidebar { display: none; }
 .park-sec-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3b9bff; box-shadow: 0 0 8px rgba(59, 155, 255, .7); }
 .park-sec-priv .park-sec-head { color: #cbd5e1; }
 .park-sec-priv .park-sec-dot { background: #94a3b8; box-shadow: none; }
-.park-sec-list { display: flex; flex-direction: column; gap: 6px; }
+.park-sec-list { display: flex; flex-direction: column; gap: 4px; }
 .park-empty { padding: 10px 8px; font-size: 15px; }
 .park-item {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 64px;
-  padding: 9px 11px; border-radius: 16px; border: none; background: rgba(255, 255, 255, .07);
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px;
+  padding: 6px 11px; border-radius: 16px; border: none; background: rgba(255, 255, 255, .07);
   color: #fff; text-align: left;
 }
 .park-item:active { background: rgba(255, 255, 255, .18); }
@@ -169,7 +169,7 @@ body.sb-collapsed .sidebar { display: none; }
 .park-sec-priv .park-badge { background: #5b6b82; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
 .park-item .fp-txt { flex: 1; }
 .park-item .fp-txt b { font-size: 20px; }
-.park-item .fp-txt small { font-size: 13px; }
+.park-item .fp-txt small { font-size: 13px; line-height: 1.25; }
 .park-dist { flex: none; margin-left: 4px; font-size: 18px; font-weight: 700; color: #ffd257; font-variant-numeric: tabular-nums; white-space: nowrap; }
 @media (max-width: 760px), (orientation: portrait) and (max-width: 1024px) {
   .park-item { min-height: 56px; padding: 7px 9px; gap: 8px; }
