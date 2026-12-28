@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=38">
+<link rel="stylesheet" href="style.css?v=39">
 </head>
 <body class="theme-light">
 
@@ -339,6 +339,20 @@
         </div>
         <div class="hint tl-keyhint">단축어 URL에 <code>?tlkey=인증키</code>를 한 번 붙여 열면 자동 저장됩니다.</div>
       </div>
+      <!-- 🚗 실시간 카카오 길찾기 REST API 키 (이 기기 localStorage에만 저장 · 공개 저장소에 키 없음) -->
+      <div class="card" id="kmCard">
+        <div class="card-title">🚗 실시간 카카오 길찾기</div>
+        <div class="hint">카카오모빌리티 <b>자동차 길찾기</b> REST API 키를 넣으면 실시간 교통을 반영한 카카오모빌리티 경로·소요시간으로 안내합니다. 키는 <b>이 기기에만</b> 저장되며 공개 저장소에는 들어가지 않습니다. 키가 없거나 실패하면 무료 OSRM 길찾기로 자동 폴백됩니다.</div>
+        <div class="remote-edit tl-keyrow">
+          <input id="kmKeyInput" class="remote-input" type="password" placeholder="REST API 키 입력" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done">
+          <button id="kmKeySave" class="copy-btn">저장</button>
+        </div>
+        <div class="tl-keyfoot">
+          <span id="kmKeyState" class="remote-state"><i class="rs-dot"></i><b id="kmKeyStateTxt">키 없음 · OSRM 무료 길찾기 사용</b></span>
+          <button id="kmKeyClear" class="btn-secondary tl-keyclear">키 삭제</button>
+        </div>
+        <div class="hint tl-keyhint">단축어 URL에 <code>?kmkey=키</code>를 한 번 붙여 열면 자동 저장됩니다.</div>
+      </div>
       <div class="card">
         <div class="card-title">🧪 시뮬레이션 · 주차 중 테스트</div>
         <div class="hint">현재 경로를 따라 가상 주행하며 교차로 카운트 안내 · 과속 경고 · 빨간 테두리를 확인합니다.</div>
@@ -390,6 +404,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=38"></script>
+<script src="app.js?v=39"></script>
 </body>
 </html>

@@ -95,7 +95,9 @@
     remote: { es: null, seq: 0, startedAt: 0, lastTime: 0, seen: {}, sseOpen: false, pollOk: false, pollBusy: false, pollTimer: null, openTimer: null },
     // 🚦 실시간 신호등 (키는 이 기기 localStorage에만 저장 · 공개 저장소에 없음)
     tl: { key: '', loaded: false, loading: false, regions: [], regionLabel: '', active: null, data: null, pageMap: null,
-      lastFetchAt: 0, lastFetchId: '', fetchBusy: false, failCount: 0, failUntil: 0, timer: null }
+      lastFetchAt: 0, lastFetchId: '', fetchBusy: false, failCount: 0, failUntil: 0, timer: null },
+    // 🚗 실시간 카카오모빌리티 길찾기 (v39 · 키는 이 기기 localStorage에만 저장)
+    km: { key: '' }, routeSource: ''
   };
 
   /* ---------------- 유틸 ---------------- */
@@ -1398,6 +1400,9 @@
     slight_right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21 V15.5 L17 6.5"/><path d="M11.5 6.5 H17 V12"/></svg>',
     uturn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21 V10 Q8 4.5 12 4.5 Q16 4.5 16 10 V17"/><path d="M12 13.5 L16 17.5 L20 13.5"/></svg>',
     roundabout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19.2 12 A7.2 7.2 0 1 1 14.4 5"/><path d="M11.4 1.9 L14.4 5 L11.4 8.1"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>',
+    // v39: Y자 갈림길 전용 — 진행할 가지는 진하게 + 화살촉, 반대 가지는 흐리게
+    fork_right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V15 Q12 12 9.5 10 L5 5.5" opacity=".3"/><path d="M12 21 V15 Q12 12 14.5 10 L19 5.5"/><path d="M13.9 5.2 L19.5 4.5 L18.8 10.1"/></svg>',
+    fork_left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V15 Q12 12 14.5 10 L19 5.5" opacity=".3"/><path d="M12 21 V15 Q12 12 9.5 10 L5 5.5"/><path d="M10.1 5.2 L4.5 4.5 L5.2 10.1"/></svg>',
     arrive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none"/></svg>'
   };
   function setTurnArrow(key) {
@@ -1406,6 +1411,20 @@
   }
 
   /* ---------------- 경로 계산 · 해석 ---------------- */
+  // v39: 갈림길·진입로·출구는 좌우 90도 회전이 아니라 Y자 분기 화살표
+  function forkArrowKey(mod) {
+    return String(mod || '').indexOf('left') >= 0 ? 'fork_left' : 'fork_right';
+  }
+  // v39: Y자 갈림길 미니 다이어그램용 화살촉 (tip 기준, 진행 방향 dx/dy)
+  function forkArrowHead(tx, ty, dx, dy, s, col, extra) {
+    const L = Math.hypot(dx, dy) || 1;
+    const ux = dx / L, uy = dy / L;
+    const bx = tx - ux * s, by = ty - uy * s;
+    const px = -uy * s * 0.62, py = ux * s * 0.62;
+    return '<polygon points="' + tx.toFixed(1) + ',' + ty.toFixed(1) + ' ' +
+      (bx + px).toFixed(1) + ',' + (by + py).toFixed(1) + ' ' +
+      (bx - px).toFixed(1) + ',' + (by - py).toFixed(1) + '" fill="' + col + '"' + (extra || '') + '/>';
+  }
   function describeManeuver(m) {
     const mod = m.modifier || 'straight';
     // 좌/우 회전 계열에만 방향 단어를 둔다 (유턴·직진·회전교차로 등은 null)
@@ -1426,13 +1445,13 @@
       case 'new name':
         return { kind: 'straight', arrowKey: 'straight', verb: '직진', side: null };
       case 'fork':
-        return { kind: 'turn', arrowKey: arrowKey, verb: sideWord + ' 갈림길', side: side };
+        return { kind: 'turn', arrowKey: forkArrowKey(mod), verb: sideWord + ' 갈림길', side: side };
       case 'merge':
         return { kind: 'turn', arrowKey: mod.indexOf('left') >= 0 ? 'slight_left' : 'slight_right', verb: sideWord + ' 합류', side: side };
       case 'on ramp':
-        return { kind: 'turn', arrowKey: mod.indexOf('left') >= 0 ? 'slight_left' : 'slight_right', verb: sideWord + ' 진입로', side: side };
+        return { kind: 'turn', arrowKey: forkArrowKey(mod), verb: sideWord + ' 진입로', side: side };
       case 'off ramp':
-        return { kind: 'turn', arrowKey: mod.indexOf('left') >= 0 ? 'slight_left' : 'slight_right', verb: sideWord + ' 출구', side: side };
+        return { kind: 'turn', arrowKey: forkArrowKey(mod), verb: sideWord + ' 출구', side: side };
       case 'roundabout':
         return { kind: 'turn', arrowKey: 'roundabout', verb: '회전교차로' + (m.exit ? ' ' + m.exit + '번째 출구' : ''), side: null };
       case 'arrive':
@@ -1538,22 +1557,305 @@
     return res.json();
   }
 
+  /* ---------------- 🚗 실시간 카카오모빌리티 길찾기 (v39) ----------------
+     - 엔드포인트: GET https://apis-navi.kakaomobility.com/v1/directions (자동차 길찾기 · 실시간 교통 반영)
+     - REST API 키는 이 기기 localStorage(nav_km_key_v1)에만 저장. 코드·저장소에 키 없음.
+     - 키가 없거나 API 오류(HTTP 오류·result_code≠0·타임아웃)면 기존 OSRM 길찾기로 자동 폴백. */
+  const KM_KEY_STORE = 'nav_km_key_v1';
+  const KM_API = 'https://apis-navi.kakaomobility.com/v1/directions';
+  const KM_TIMEOUT_MS = 12000;
+
+  function kmLoadKey() {
+    try { return String(localStorage.getItem(KM_KEY_STORE) || '').trim(); } catch (e) { return ''; }
+  }
+  function kmStoreKey(k) {
+    try { if (k) localStorage.setItem(KM_KEY_STORE, k); else localStorage.removeItem(KM_KEY_STORE); return true; }
+    catch (e) { return false; }
+  }
+  function kmMaskKey(k) {
+    k = String(k || '');
+    if (!k) return '';
+    return k.length <= 8 ? '········' : '········' + k.slice(-4);
+  }
+  function kmRenderKeyUI() {
+    const st = $('kmKeyState'), txt = $('kmKeyStateTxt'), inp = $('kmKeyInput');
+    const has = !!(S.km && S.km.key);
+    if (st) { st.classList.toggle('on', has); st.classList.toggle('off', !has); }
+    if (txt) txt.textContent = has ? '키 저장됨 · 카카오모빌리티 실시간 길찾기 사용' : '키 없음 · OSRM 무료 길찾기 사용';
+    if (inp) inp.placeholder = has ? ('저장됨 (' + kmMaskKey(S.km.key) + ') · 바꾸려면 새 키 입력') : 'REST API 키 입력';
+  }
+  function kmSetKey(raw) {
+    const k = String(raw || '').replace(/\s+/g, '');
+    S.km.key = k;
+    kmStoreKey(k);
+    kmRenderKeyUI();
+  }
+  function kmInit() {
+    // URL ?kmkey= 는 1회 저장 후 주소에서 제거(히스토리·스크린샷에 키가 남지 않게)
+    let urlKey = '';
+    try {
+      const p = new URLSearchParams(location.search);
+      urlKey = String(p.get('kmkey') || '').trim();
+      if (urlKey) {
+        p.delete('kmkey');
+        const qs = p.toString();
+        const clean = location.pathname + (qs ? '?' + qs : '') + location.hash;
+        try { history.replaceState(null, '', clean); } catch (e) { /* noop */ }
+      }
+    } catch (e) { urlKey = ''; }
+    let stored = kmLoadKey();
+    if (urlKey) { stored = urlKey.replace(/\s+/g, ''); kmStoreKey(stored); }
+    S.km.key = stored;
+    kmRenderKeyUI();
+  }
+
+  function kmDirectionsUrl(a, b) {
+    return KM_API + '?origin=' + a.lng.toFixed(6) + ',' + a.lat.toFixed(6) +
+      '&destination=' + b.lng.toFixed(6) + ',' + b.lat.toFixed(6) +
+      '&priority=RECOMMEND&road_details=true';
+  }
+  function fetchKakaoRoute(key, a, b) {
+    return fetchWithTimeout(kmDirectionsUrl(a, b), { headers: { Authorization: 'KakaoAK ' + key } }, KM_TIMEOUT_MS);
+  }
+
+  // 카카오 guides.type → 앱 maneuver type/modifier
+  // 공식 표: 0 직진 · 1 좌회전 · 2 우회전 · 3 유턴 · 5 왼쪽 방향 · 6 오른쪽 방향 · 7~9 고속도로 출구 ·
+  //   10~12 고속도로 입구 · 14 고가도로 진입 · 15 지하차도 진입 · 16/17 고가/지하차도 옆길 ·
+  //   18~29 시계 방향 · 30~41 로터리 · 42~44 도시고속도로 출구 · 45~47 도시고속도로 입구 · 48/49 고속도로 진입 ·
+  //   70~81 회전교차로 · 82 왼쪽 직진 · 83 오른쪽 직진 · 84 톨게이트 진입 · 85 원톨링 · 86 분기 후 합류 ·
+  //   100 출발지 · 101 목적지 · 1000 경유지 · 300 톨게이트 · 301 휴게소
+  function kakaoGuideTextDir(g) {
+    const s = String(g || '');
+    const l = s.indexOf('왼쪽') >= 0 || s.indexOf('좌회전') >= 0;
+    const r = s.indexOf('오른쪽') >= 0 || s.indexOf('우회전') >= 0;
+    if (l && !r) return 'left';
+    if (r && !l) return 'right';
+    return '';
+  }
+  function kakaoGuideToManeuver(type, guidance, geoDir) {
+    const t = Number(type);
+    const td = kakaoGuideTextDir(guidance);
+    const dir = td || geoDir || '';
+    const sl = dir === 'left' ? 'slight left' : 'slight right';
+    switch (t) {
+      case 1: return { type: 'turn', modifier: 'left' };
+      case 2: return { type: 'turn', modifier: 'right' };
+      case 3: case 23: return { type: 'turn', modifier: 'uturn' };
+      case 5: return { type: 'fork', modifier: 'left' };
+      case 6: return { type: 'fork', modifier: 'right' };
+      // 고속도로/도시고속도로 출구 → off ramp (fork_left/right · Y자 갈림길)
+      case 7: case 42: return { type: 'off ramp', modifier: sl };
+      case 8: case 43: return { type: 'off ramp', modifier: 'slight left' };
+      case 9: case 44: return { type: 'off ramp', modifier: 'slight right' };
+      // 고속도로/도시고속도로 입구 → on ramp
+      case 10: case 45: return { type: 'on ramp', modifier: sl };
+      case 11: case 46: case 48: return { type: 'on ramp', modifier: 'slight left' };
+      case 12: case 47: case 49: return { type: 'on ramp', modifier: 'slight right' };
+      // 고가도로·지하차도 진입/옆길: 문구나 지오메트리 방향이 분명하면 갈림길, 아니면 직진
+      case 14: case 15: case 16: case 17:
+        if (td) return { type: 'fork', modifier: td };
+        if (geoDir === 'left' || geoDir === 'right') return { type: 'fork', modifier: geoDir };
+        return { type: 'continue', modifier: 'straight' };
+      // 시계 방향 안내(18~29)
+      case 18: case 19: return { type: 'fork', modifier: 'slight right' };
+      case 20: case 21: case 22: return { type: 'turn', modifier: 'right' };
+      case 24: case 25: case 26: return { type: 'turn', modifier: 'left' };
+      case 27: case 28: return { type: 'fork', modifier: 'slight left' };
+      case 29: return { type: 'continue', modifier: 'straight' };
+      // 로터리(30~41)·회전교차로(70~81)
+      case 30: case 31: case 32: case 33: case 34: case 35: case 36: case 37: case 38: case 39: case 40: case 41:
+      case 70: case 71: case 72: case 73: case 74: case 75: case 76: case 77: case 78: case 79: case 80: case 81:
+        return { type: 'roundabout', modifier: 'straight' };
+      case 82: return { type: 'fork', modifier: 'slight left' };
+      case 83: return { type: 'fork', modifier: 'slight right' };
+      case 84: case 85: case 86: case 61: case 62: case 300: case 301: case 1000: case 102:
+      case 0: case 4: return { type: 'continue', modifier: 'straight' };
+      case 101: return { type: 'arrive', modifier: 'straight' };
+      default: {
+        const s = String(guidance || '');
+        if (s.indexOf('유턴') >= 0) return { type: 'turn', modifier: 'uturn' };
+        if (s.indexOf('좌회전') >= 0) return { type: 'turn', modifier: 'left' };
+        if (s.indexOf('우회전') >= 0) return { type: 'turn', modifier: 'right' };
+        if (td) return { type: 'fork', modifier: td === 'left' ? 'slight left' : 'slight right' };
+        return { type: 'continue', modifier: 'straight' };
+      }
+    }
+  }
+
+  // 경로 위 dist 지점의 진행 방향 변화각(도): + 오른쪽(시계) / - 왼쪽.
+  // guides 문구에 방향이 없는 유형(14~17 등)의 좌우 판정 보조용. (60도 이상만 분명한 방향으로 본다)
+  function kakaoGeoDirAt(line, cum, dist) {
+    const total = cum[cum.length - 1] || 0;
+    if (total < 40) return '';
+    const route = { line: line, cum: cum, totalDist: total };
+    const a = pointAtDist(route, Math.max(0, dist - 18));
+    const b = pointAtDist(route, Math.min(total, dist + 18));
+    const d = shortestDelta(a.heading, b.heading);
+    if (d >= 60) return 'right';
+    if (d <= -60) return 'left';
+    return '';
+  }
+
+  // expected(경로상 누적 거리) 부근만 투영해 guide 좌표의 경로상 거리를 구한다 (루프 도로에서 먼 구간에 붙지 않게)
+  function kakaoGuideDist(line, cum, expected, gx, gy) {
+    const total = cum[cum.length - 1];
+    const e = clamp(expected, 0, total);
+    let lo = 0, hi = cum.length - 1;
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= e) lo = mid; else hi = mid;
+    }
+    const ci = (e - cum[lo] <= cum[hi] - e) ? lo : hi;
+    const ky = 110540, kx = Math.cos(gy * Math.PI / 180) * 111320;
+    const px = gx * kx, py = gy * ky;
+    let bestD2 = Infinity, best = e;
+    const i0 = Math.max(0, ci - 12), i1 = Math.min(line.length - 2, ci + 12);
+    for (let i = i0; i <= i1; i++) {
+      const a = line[i], b = line[i + 1];
+      const ax = a[1] * kx, ay = a[0] * ky, bx = b[1] * kx, by = b[0] * ky;
+      const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+      let t = L2 === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / L2;
+      t = clamp(t, 0, 1);
+      const qx = ax + dx * t, qy = ay + dy * t;
+      const d2 = (px - qx) * (px - qx) + (py - qy) * (py - qy);
+      if (d2 < bestD2) { bestD2 = d2; best = cum[i] + (cum[i + 1] - cum[i]) * t; }
+    }
+    return best;
+  }
+
+  // 카카오모빌리티 routes[0] → 앱 내부 경로 구조 (parseRoute 와 동일 스키마)
+  function parseKakaoRoute(kr) {
+    const secs = (kr && kr.sections) || [];
+    const line = [], cum = [0];
+    for (let si = 0; si < secs.length; si++) {
+      const roads = secs[si].roads || [];
+      for (let ri = 0; ri < roads.length; ri++) {
+        const v = roads[ri].vertexes || [];
+        for (let k = 0; k + 1 < v.length; k += 2) {
+          const lng = Number(v[k]), lat = Number(v[k + 1]);
+          if (!isFinite(lat) || !isFinite(lng)) continue;
+          if (line.length) {
+            const last = line[line.length - 1];
+            if (Math.abs(last[0] - lat) < 1e-9 && Math.abs(last[1] - lng) < 1e-9) continue;
+            cum.push(cum[cum.length - 1] + hav(last[0], last[1], lat, lng));
+          }
+          line.push([lat, lng]);
+        }
+      }
+    }
+    if (line.length < 2) throw new Error('카카오 경로 좌표 없음');
+    const geoTotal = cum[cum.length - 1];
+    const sm = kr.summary || {};
+    const apiDist = Number(sm.distance) || 0;
+    const scale = apiDist > 0 ? geoTotal / apiDist : 1;
+
+    const maneuvers = [];
+    let secStart = 0, mIdx = 0, lastDist = -Infinity;
+    for (let si = 0; si < secs.length; si++) {
+      const sec = secs[si];
+      const roads = sec.roads || [];
+      const gs = sec.guides || [];
+      let gsum = 0;
+      for (let gi = 0; gi < gs.length; gi++) {
+        const g = gs[gi];
+        gsum += Number(g.distance) || 0;
+        const t = Number(g.type);
+        if (t === 100) continue; // 출발지
+        const expected = (secStart + gsum) * scale;
+        const gx = Number(g.x), gy = Number(g.y);
+        let dist = kakaoGuideDist(line, cum, expected, gx, gy);
+        const map = kakaoGuideToManeuver(t, g.guidance, kakaoGeoDirAt(line, cum, dist));
+        if (map.type === 'arrive') dist = geoTotal;
+        // 같은 지점의 중복 안내는 건너뜀 (도착 안내는 유지)
+        if (map.type !== 'arrive' && dist <= lastDist + 1) continue;
+        let road = '';
+        if (map.type !== 'arrive') {
+          const ri = Number(g.road_index);
+          const rd = (isFinite(ri) && ri >= 0 && roads[ri]) ? roads[ri] : null;
+          road = String((rd && rd.name) || '').trim();
+          if (!road) {
+            const gn = String(g.name || '').trim();
+            if (gn && gn !== '출발지' && gn !== '목적지' && gn !== '경유지') road = gn;
+          }
+        }
+        mIdx++;
+        maneuvers.push({
+          idx: mIdx, dist: dist, lat: gy, lng: gx,
+          type: map.type, modifier: map.modifier, exit: map.exit,
+          road: road, ref: '', junctions: [], lanes: null, shop: undefined,
+          kakaoType: t, kakaoGuidance: String(g.guidance || ''), kakaoName: String(g.name || '')
+        });
+        lastDist = dist;
+      }
+      secStart += Number(sec.distance) || 0;
+    }
+    maneuvers.sort((a, b) => a.dist - b.dist);
+    for (let i = 0; i < maneuvers.length; i++) maneuvers[i].idx = i + 1;
+    if (!maneuvers.length || maneuvers[maneuvers.length - 1].type !== 'arrive') {
+      const lp = line[line.length - 1];
+      maneuvers.push({
+        idx: maneuvers.length + 1, dist: geoTotal, lat: lp[0], lng: lp[1],
+        type: 'arrive', modifier: 'straight', road: '', ref: '', junctions: [], lanes: null, shop: undefined,
+        kakaoType: 101, kakaoGuidance: '목적지', kakaoName: '목적지'
+      });
+    }
+    let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+    for (let i = 0; i < line.length; i++) {
+      const p = line[i];
+      if (p[0] < minLat) minLat = p[0]; if (p[0] > maxLat) maxLat = p[0];
+      if (p[1] < minLng) minLng = p[1]; if (p[1] > maxLng) maxLng = p[1];
+    }
+    const firstRoads = (secs[0] && secs[0].roads) || [];
+    return {
+      line: line, cum: cum, totalDist: geoTotal,
+      duration: Number(sm.duration) || 0,
+      distance: apiDist || geoTotal,
+      toll: Number(sm.fare && sm.fare.toll) || 0,
+      startRoad: String((firstRoads[0] && firstRoads[0].name) || '').trim(),
+      maneuvers: maneuvers,
+      bbox: { minLat: minLat, maxLat: maxLat, minLng: minLng, maxLng: maxLng },
+      corridor: [], warnCams: [],
+      routeSource: 'kakao'
+    };
+  }
+
   async function computeRoute(dest, origin, opts) {
     opts = opts || {};
     origin = origin || { lat: S.pos.lat, lng: S.pos.lng };
     S.destination = dest;
     hideStartCard();
-    setStatus('경로 계산 중…');
+    const useKm = !!(S.km && S.km.key);
+    setStatus(useKm ? '카카오 실시간 경로 계산 중…' : '경로 계산 중…');
     try {
-      let data = null;
-      try { data = await fetchOsrm(OSRM_PRIMARY, origin, dest); } catch (e) { data = null; }
-      if (!data || data.code !== 'Ok' || !data.routes || !data.routes.length) {
-        data = await fetchOsrm(OSRM_FALLBACK, origin, dest);
+      let route = null;
+      if (useKm) {
+        // 1순위: 카카오모빌리티 실시간 교통 반영 자동차 길찾기 (키는 이 기기에만 저장)
+        let kmErr = '';
+        try {
+          const kd = await fetchKakaoRoute(S.km.key, origin, dest);
+          const kr = kd && kd.routes && kd.routes[0];
+          if (kr && (kr.result_code === 0 || kr.result_code == null) && kr.sections && kr.sections.length) {
+            route = parseKakaoRoute(kr);
+          } else {
+            kmErr = 'result_code ' + (kr && kr.result_code) + ' ' + ((kr && kr.result_msg) || '');
+          }
+        } catch (e) { kmErr = (e && e.message) || String(e); }
+        if (kmErr) console.warn('카카오 길찾기 실패 → OSRM 폴백:', kmErr);
       }
-      if (!data || data.code !== 'Ok' || !data.routes || !data.routes.length) {
-        throw new Error('경로를 찾지 못했습니다' + (data && data.code ? ' (' + data.code + ')' : ''));
+      if (!route) {
+        // 키 없음/카카오 오류 → 기존 OSRM 무료 길찾기로 자동 폴백
+        let data = null;
+        try { data = await fetchOsrm(OSRM_PRIMARY, origin, dest); } catch (e) { data = null; }
+        if (!data || data.code !== 'Ok' || !data.routes || !data.routes.length) {
+          data = await fetchOsrm(OSRM_FALLBACK, origin, dest);
+        }
+        if (!data || data.code !== 'Ok' || !data.routes || !data.routes.length) {
+          throw new Error('경로를 찾지 못했습니다' + (data && data.code ? ' (' + data.code + ')' : ''));
+        }
+        route = parseRoute(data.routes[0]);
+        route.routeSource = 'osrm';
       }
-      const route = parseRoute(data.routes[0]);
+      S.routeSource = route.routeSource;
       route.originWasFallback = (S.pos.source !== 'gps');
       route.dest = dest;
       S.route = route;
@@ -2099,6 +2401,15 @@
     return shopSpot(sh) + ' ' + verb;
   }
 
+  // v39: 카카오 guides.guidance → 턴 카드 메인 문구 (방면·IC 등 유용한 문장만. "우회전"·"12시 방향" 같은 중복 문구는 '')
+  const KAKAO_GUIDE_GENERIC = /^(출발지|목적지|경유지|우회전|좌회전|직진|유턴|12시 방향|톨게이트 진입|원톨링 진입|지하차도 옆길|고가도로 옆길|고가도로 진입|지하차도 진입|도시고속도로 입구|도시고속도로 출구|고속도로 입구|고속도로 출구)$/;
+  function kakaoGuideMain(m) {
+    if (!m || m.kakaoType == null) return '';
+    const g = String(m.kakaoGuidance || '').trim();
+    if (!g || KAKAO_GUIDE_GENERIC.test(g)) return '';
+    return g.replace(/방면으로\s+/g, ' 방면 ').replace(/\s+/g, ' ');
+  }
+
   /* ---------------- 다음 회전 카드 ---------------- */
   function findNextManeuver(prog) {
     const ms = S.route.maneuvers;
@@ -2123,6 +2434,34 @@
     const carX = 66, carY = Y(170);
     const topY = Y(46), bendY = Y(104);
     const mod = (next && next.modifier) || 'straight';
+    // v39: 갈림길·진입로·출구(fork / on ramp / off ramp) → Y자 분기 다이어그램
+    //   진행할 가지 = 밝은 흰색 본선 + 노란 화살촉(뒤에 노란 글로우), 반대 가지 = 어두운 반투명 회색
+    const isFork = !!(next && (next.type === 'fork' || next.type === 'on ramp' || next.type === 'off ramp') && /left|right/.test(mod));
+    if (isFork) {
+      const toRight = mod.indexOf('right') >= 0;
+      const splitY = Y(84), shoulderY = Y(48), endY = Y(24);
+      const stem = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + splitY;
+      const rPath = 'M' + carX + ' ' + splitY + ' Q' + carX + ' ' + Y(64) + ' ' + (carX + 18) + ' ' + shoulderY + ' L' + (W - 28) + ' ' + endY;
+      const lPath = 'M' + carX + ' ' + splitY + ' Q' + carX + ' ' + Y(64) + ' ' + (carX - 18) + ' ' + shoulderY + ' L28 ' + endY;
+      const tipR = { x: W - 28 + 6, y: endY - 6, dx: (W - 28) - (carX + 18), dy: endY - shoulderY };
+      const tipL = { x: 28 - 6, y: endY - 6, dx: 28 - (carX - 18), dy: endY - shoulderY };
+      const good = toRight ? tipR : tipL, bad = toRight ? tipL : tipR;
+      const goodPath = toRight ? rPath : lPath, badPath = toRight ? lPath : rPath;
+      return '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" data-kind="fork-' + (toRight ? 'right' : 'left') + '">' +
+        // 가지 말아야 할 반대쪽 가지 (어두운 반투명 회색)
+        '<path d="' + badPath + '" fill="none" stroke="#5b6573" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" opacity=".4"/>' +
+        forkArrowHead(bad.x, bad.y, bad.dx, bad.dy, 11, '#5b6573', ' opacity=".4"') +
+        // 공통 줄기
+        '<path d="' + stem + '" fill="none" stroke="#6f7a8b" stroke-width="19" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>' +
+        '<path d="' + stem + '" fill="none" stroke="#eef3fa" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>' +
+        // 진행할 가지: 노란 글로우 + 흰 본선 + 노란 화살촉
+        '<path d="' + goodPath + '" fill="none" stroke="#ffd43b" stroke-width="25" stroke-linecap="round" stroke-linejoin="round" opacity=".26"/>' +
+        '<path d="' + goodPath + '" fill="none" stroke="#6f7a8b" stroke-width="19" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>' +
+        '<path d="' + goodPath + '" fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>' +
+        forkArrowHead(good.x, good.y, good.dx, good.dy, 15, '#ffd43b', ' stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"') +
+        '<polygon points="' + (carX - 8) + ',' + (carY + 7) + ' ' + carX + ',' + (carY - 5) + ' ' + (carX + 8) + ',' + (carY + 7) + '" fill="#ffd43b" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"/>' +
+        '</svg>';
+    }
     let dir = 'straight';
     if (desc && desc.kind === 'arrive') dir = 'straight';
     else if (mod === 'uturn') dir = 'uturn';
@@ -2326,13 +2665,18 @@
       if (j.dist > S.progress + 3 && j.dist < next.dist - 1) ahead.push({ dist: j.dist, rem: j.dist - S.progress, lat: j.lat, lng: j.lng });
     }
     const k = ahead.length;
+    const kg = desc.kind !== 'arrive' ? kakaoGuideMain(next) : '';
     let main, sub = '';
     if (desc.kind === 'arrive') {
       main = d <= 25 ? '목적지에 도착했습니다' : '목적지까지 진행';
       sub = (S.destination ? shortDestName(S.destination) : '') + (next.road ? ' · ' + next.road : '');
     } else if (shopPhrase(next, desc)) {
-      // 코너 상가명이 있으면 그것만 메인으로 ("텐퍼센트커피 남양산점 코너 좌회전")
+      // 코너 상가명이 있으면 그것을 메인으로, 카카오 방면 안내는 아래 줄에 함께
       main = shopPhrase(next, desc);
+      sub = kg;
+    } else if (kg) {
+      // v39: 카카오 guides.guidance(예: "남양산IC 구포 방면 우회전")를 턴 카드 메인으로
+      main = kg;
       sub = '';
     } else if (desc.kind === 'straight') {
       main = k > 0 ? (k + 1) + '번째 블록 직진' : '계속 직진';
@@ -3237,7 +3581,7 @@
       '<ul>' +
       '<li>지도·실시간 교통: <b>네이버 지도 JS API v3</b> (NCP Maps Web Dynamic Map, 교통 레이어)</li>' +
       '<li>코너 1층 상가명: <b>OpenStreetMap</b> (Overpass API · Photon 역지오코딩) — 무료·키 없음</li>' +
-      '<li>경로·교차로 카운트: OSRM (router.project-osrm.org, 대체 routing.openstreetmap.de)</li>' +
+      '<li>경로: <b>카카오모빌리티 자동차 길찾기</b>(실시간 교통 반영 · 설정에 REST API 키를 저장한 기기에서만) → 키가 없거나 실패하면 <b>OSRM</b>(router.project-osrm.org, 대체 routing.openstreetmap.de)으로 자동 폴백</li>' +
       '<li>목적지 검색: Photon · Nominatim (OpenStreetMap)</li>' +
       '</ul>' +
       '</div>' +
@@ -4544,6 +4888,21 @@
     $('tlKeyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('tlKeySave').click(); } });
     $('tlKeyClear').addEventListener('click', () => { tlSetKey(''); toast('실시간 신호등 키를 삭제했습니다', 1800); });
 
+    // 🚗 실시간 카카오 길찾기 REST API 키 입력칸(이 기기 localStorage에만 저장)
+    const kmSaveEl = $('kmKeySave'), kmInputEl = $('kmKeyInput'), kmClearEl = $('kmKeyClear');
+    if (kmSaveEl && kmInputEl) {
+      kmSaveEl.addEventListener('click', () => {
+        const v = String(kmInputEl.value || '').trim();
+        if (!v) { toast('카카오 REST API 키를 입력하세요'); try { kmInputEl.focus(); } catch (e) { /* noop */ } return; }
+        if (v.replace(/\s+/g, '').length < 16) { toast('키가 너무 짧습니다 — 카카오 REST API 키를 붙여넣세요'); return; }
+        kmSetKey(v);
+        kmInputEl.value = '';
+        toast('카카오 길찾기 키를 저장했습니다 · 실시간 경로로 안내합니다', 2200);
+      });
+      kmInputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); kmSaveEl.click(); } });
+      if (kmClearEl) kmClearEl.addEventListener('click', () => { kmSetKey(''); toast('카카오 길찾기 키를 삭제했습니다 · OSRM 무료 길찾기로 안내합니다', 2000); });
+    }
+
     $('btnFollow').addEventListener('click', recenterNow);
     $('btnMyLoc').addEventListener('click', recenterNow);
     $('btnZoomIn').addEventListener('click', () => { if (S.map && !S.mapFailed) S.map.setZoom(clamp(S.map.getZoom() + 1, 6, 20), false); });
@@ -4599,6 +4958,7 @@
     bindUI();
     initRemote();
     tlInit();
+    kmInit();
     updateHudSpeed(null);
     updateBottomBar();
     updateStatusLine();
