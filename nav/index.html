@@ -39,6 +39,10 @@
       <svg viewBox="0 0 24 24" class="ic"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M9.4 17.2 V6.8 H13.1 A3.1 3.1 0 0 1 13.1 13 H9.4"/></svg>
       <span>주차장</span>
     </button>
+    <button id="btnChargers" class="sb-btn" title="가까운 슈퍼차저 · 주변 전기차 충전소" aria-expanded="false" aria-controls="chargePanel">
+      <svg viewBox="0 0 24 24" class="ic"><path d="M13 2.5 L5.5 13.5 H11 L10 21.5 L18.5 10 H12.5 Z"/></svg>
+      <span>충전소</span>
+    </button>
     <button id="btnReroute" class="sb-btn" title="현재 위치에서 다시 계산">
       <svg viewBox="0 0 24 24" class="ic"><path d="M20 12 A8 8 0 1 1 16.5 5.5"/><path d="M17 2 V6 H13"/></svg>
       <span>재탐색</span>
@@ -100,6 +104,16 @@
   </div>
   <div id="parkSub" class="park-sub">현재 위치 기준 · 가까운 순</div>
   <div id="parkList" class="park-list"></div>
+</aside>
+
+<!-- ⚡ 충전소 플로팅 패널 (사이드바 충전소 버튼으로 열기 · 가장 가까운 슈퍼차저 / 주변 전기차 충전소 2단 · 거리순) -->
+<aside id="chargePanel" class="fav-panel park-panel charge-panel hidden" aria-label="충전소">
+  <div class="fp-head">
+    <div class="fp-title">⚡ 충전소</div>
+    <button id="chargeClose" class="fp-close" title="닫기" aria-label="충전소 목록 닫기">✕</button>
+  </div>
+  <div id="chargeSub" class="park-sub">현재 위치 기준 · 가까운 순</div>
+  <div id="chargeList" class="park-list"></div>
 </aside>
 
 <!-- 좌상단 HUD: 다음 회전 카드 + 교차로 미니 다이어그램 + 차선 안내 + 단속카메라 배너(턴 카드 바로 아래, 같은 폭) -->

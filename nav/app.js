@@ -68,6 +68,7 @@
     audioCtx: null, audioUnlocked: false, clipPool: null, curClip: null,
     voice: { prio: 0, until: 0, speaking: false, lastOver: 0, curName: '', seq: 0 },
     parkSeq: 0, parkItems: [],
+    chargeSeq: 0, chargeItems: [],
     sim: { on: false, s: 0, speed: 50, last: 0, timer: null },
     ss: { timer: null, seq: 0 },
     favPick: null, favTimer: null, favSeq: 0,
@@ -1175,6 +1176,7 @@
       if (!S.sim.on) playClip('start');
       closeDrawer();
       closeParkPanel();
+      closeChargePanel();
       return route;
     } catch (err) {
       console.error(err);
@@ -2569,6 +2571,7 @@
   function openDrawer(panel) {
     closeFavPanel();
     closeParkPanel();
+    closeChargePanel();
     $('drawer').classList.remove('hidden');
     $('drawerMask').classList.remove('hidden');
     showPanel(panel || 'search');
@@ -2627,7 +2630,7 @@
   }
 
   function setSidebarCollapsed(on) {
-    if (on) closeFavPanel();
+    if (on) { closeFavPanel(); closeParkPanel(); closeChargePanel(); }
     S.sbCollapsed = !!on;
     document.body.classList.toggle('sb-collapsed', S.sbCollapsed);
     const ex = $('btnExpand');
@@ -2753,7 +2756,7 @@
       '<li>데이터 기준일 이후 새로 설치된 카메라는 반영되지 않을 수 있습니다.</li>' +
       '<li>원천의 「단속구분」 코드 정의는 공개되어 있지 않아, 유형 분류는 데이터 패턴(제한속도·구간정보 유무)을 기준으로 한 자체 해석입니다. 실제 단속 내용은 현장 표지판과 관리기관이 기준입니다.</li>' +
       '<li>위치·제한속도는 공개자료 기준이므로 현장과 다를 수 있습니다. 참고용으로만 사용하세요.</li>' +
-      '<li>구간단속은 시점·종점 위치만 표시하며 평균속도 구간 계산은 하지 않습니다.</li>' +
+      '<li>구간단속은 시점·종점 위치만 제공되어, 배지의 평균속도·남은시간은 다가오는 단속 지점까지의 주행 기록과 남은 거리÷제한속도로 계산한 참고값입니다.</li>' +
       '</ul>' +
       '</div>';
   }
@@ -3388,7 +3391,7 @@
     p.classList.add('hidden');
     if (b) { b.classList.remove('active'); b.setAttribute('aria-expanded', 'false'); }
   }
-  function toggleFavPanel() { if (favIsOpen()) closeFavPanel(); else { closeParkPanel(); openFavPanel(); } }
+  function toggleFavPanel() { if (favIsOpen()) closeFavPanel(); else { closeParkPanel(); closeChargePanel(); openFavPanel(); } }
 
   /* ---------------- 🅿️ 주변 공영주차장 (카카오 Places · 거리순) ---------------- */
   function parkingOrigin() {
@@ -3485,6 +3488,7 @@
     const p = $('parkPanel'), b = $('btnParking');
     if (!p) return;
     if (favIsOpen()) closeFavPanel();
+    closeChargePanel();
     p.classList.remove('hidden');
     if (b) { b.classList.add('active'); b.setAttribute('aria-expanded', 'true'); }
     positionParkPanel();
@@ -3550,6 +3554,155 @@
     computeRoute({ name: it.name, lat: it.lat, lng: it.lng }, null, { followNow: true });
   }
 
+  /* ---------------- ⚡ 충전소 (가장 가까운 슈퍼차저 / 주변 전기차 충전소 · 카카오 Places 거리순) ---------------- */
+  function chargeOpts(lat, lng, size, radius) {
+    const svc = window.kakao.maps.services;
+    const o = {
+      location: new window.kakao.maps.LatLng(lat, lng),
+      size: size || 10,
+      sort: (svc && svc.SortBy && svc.SortBy.DISTANCE) || 'distance'
+    };
+    if (radius) o.radius = radius;
+    return o;
+  }
+
+  async function searchChargers(lat, lng) {
+    const sc = [], ev = [];
+    const seenSc = new Set(), seenEv = new Set();
+    const makeItem = (p) => {
+      const nm = String((p && p.place_name) || '').trim();
+      const la = parseFloat(p && p.y), ln = parseFloat(p && p.x);
+      if (!nm || !isFinite(la) || !isFinite(ln)) return null;
+      const id = (p && p.id != null) ? String(p.id) : '';
+      const key = la.toFixed(5) + ',' + ln.toFixed(5);
+      let dist = parseFloat(p.distance);
+      if (!isFinite(dist)) dist = hav(lat, lng, la, ln);
+      const addr = String(p.road_address_name || p.address_name || '').trim();
+      return { id: id, key: key, name: nm, addr: addr, lat: la, lng: ln, dist: dist };
+    };
+    if (!S.kakaoPlaces) { try { await waitKakaoReady(1500); } catch (e) { /* noop */ } }
+    if (!S.kakaoPlaces) return { sc: sc, ev: ev };
+    // 위 섹션: 가장 가까운 슈퍼차저 — 반경 제한 없이 거리순(전국), 상위 1~3곳
+    const scWords = ['테슬라 슈퍼차저', '슈퍼차저', 'Tesla Supercharger'];
+    for (let w = 0; w < scWords.length && !sc.length; w++) {
+      try {
+        const arr = await kakaoPlacesCall('keyword', scWords[w], chargeOpts(lat, lng, 5));
+        for (let i = 0; i < arr.length; i++) {
+          const it = makeItem(arr[i]);
+          if (!it || seenSc.has(it.key)) continue;
+          seenSc.add(it.key);
+          sc.push(it);
+        }
+      } catch (e) { /* noop */ }
+    }
+    sc.sort((a, b) => a.dist - b.dist);
+    const scTop = sc.slice(0, 3);
+    const scIds = new Set();
+    for (let i = 0; i < scTop.length; i++) if (scTop[i].id) scIds.add(scTop[i].id);
+    // 아래 섹션: 주변 전기차 충전소 — 반경 5km 거리순, 슈퍼차저 중복 제외, 최대 8곳
+    try {
+      const arr = await kakaoPlacesCall('keyword', '전기차 충전소', chargeOpts(lat, lng, 15, 5000));
+      for (let i = 0; i < arr.length; i++) {
+        const it = makeItem(arr[i]);
+        if (!it) continue;
+        if (it.id && scIds.has(it.id)) continue;
+        if (seenSc.has(it.key) || seenEv.has(it.key)) continue;
+        seenEv.add(it.key);
+        ev.push(it);
+      }
+    } catch (e) { /* noop */ }
+    ev.sort((a, b) => a.dist - b.dist);
+    return { sc: scTop, ev: ev.slice(0, 8) };
+  }
+
+  function chargeIsOpen() { const p = $('chargePanel'); return !!p && !p.classList.contains('hidden'); }
+
+  function positionChargePanel() {
+    const p = $('chargePanel'), b = $('btnChargers');
+    if (!p || p.classList.contains('hidden') || !b) return;
+    const r = b.getBoundingClientRect();
+    const vh = window.innerHeight || 600;
+    const ph = Math.min(p.scrollHeight || 0, vh - 16);
+    p.style.top = Math.round(Math.max(8, Math.min(r.top - 10, vh - ph - 8))) + 'px';
+  }
+
+  function closeChargePanel() {
+    const p = $('chargePanel'), b = $('btnChargers');
+    if (!p) return;
+    p.classList.add('hidden');
+    if (b) { b.classList.remove('active'); b.setAttribute('aria-expanded', 'false'); }
+  }
+
+  function openChargePanel() {
+    const p = $('chargePanel'), b = $('btnChargers');
+    if (!p) return;
+    if (favIsOpen()) closeFavPanel();
+    closeParkPanel();
+    p.classList.remove('hidden');
+    if (b) { b.classList.add('active'); b.setAttribute('aria-expanded', 'true'); }
+    positionChargePanel();
+    loadChargers();
+  }
+
+  function toggleChargePanel() { if (chargeIsOpen()) closeChargePanel(); else openChargePanel(); }
+
+  async function loadChargers() {
+    const box = $('chargeList');
+    if (!box) return;
+    const seq = ++S.chargeSeq;
+    const o = parkingOrigin();
+    const sub = $('chargeSub');
+    if (sub) sub.textContent = o.label + ' 기준 · 가까운 순';
+    box.innerHTML = '<div class="fp-hint">충전소를 찾는 중…</div>';
+    positionChargePanel();
+    let res = { sc: [], ev: [] };
+    try { res = await searchChargers(o.lat, o.lng); } catch (e) { res = { sc: [], ev: [] }; }
+    if (seq !== S.chargeSeq || !chargeIsOpen()) return;
+    const sc = (res && res.sc) || [], ev = (res && res.ev) || [];
+    S.chargeItems = sc.concat(ev);
+    box.innerHTML = '';
+    const appendSection = (kind, title, badge, items, off, emptyMsg) => {
+      const sec = document.createElement('div');
+      sec.className = 'park-sec charge-sec-' + kind;
+      const h = document.createElement('div');
+      h.className = 'park-sec-head';
+      h.innerHTML = '<span class="park-sec-dot"></span><span>' + esc(title) + '</span>';
+      sec.appendChild(h);
+      if (!items.length) {
+        const e = document.createElement('div');
+        e.className = 'fp-hint park-empty';
+        e.textContent = emptyMsg;
+        sec.appendChild(e);
+      } else {
+        const list = document.createElement('div');
+        list.className = 'park-sec-list';
+        items.forEach((it, i) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'park-item'; b.dataset.idx = String(off + i);
+          b.innerHTML = '<span class="park-badge">' + badge + '</span>' +
+            '<span class="fp-txt"><b>' + esc(it.name) + '</b>' +
+            (it.addr ? '<small>' + esc(it.addr) + '</small>' : '') + '</span>' +
+            '<span class="park-dist">' + esc(fmtDist(it.dist)) + '</span>';
+          list.appendChild(b);
+        });
+        sec.appendChild(list);
+      }
+      box.appendChild(sec);
+    };
+    appendSection('sc', '가장 가까운 슈퍼차저', '⚡', sc, 0, '검색된 슈퍼차저가 없어요');
+    appendSection('ev', '주변 전기차 충전소', '🔌', ev, sc.length, '주변 5km 안에 검색된 전기차 충전소가 없어요');
+    positionChargePanel();
+  }
+
+  function chargeGo(idx) {
+    const it = S.chargeItems[idx];
+    if (!it) return;
+    unlockAudio();
+    hideStartCard();
+    closeChargePanel();
+    computeRoute({ name: it.name, lat: it.lat, lng: it.lng }, null, { followNow: true });
+  }
+
   /* ---------------- 이벤트 연결 ---------------- */
   function bindUI() {
     document.addEventListener('pointerdown', unlockAudio);
@@ -3565,6 +3718,12 @@
     $('parkList').addEventListener('click', (e) => {
       const b = (e.target && e.target.closest) ? e.target.closest('button[data-idx]') : null;
       if (b) parkGo(parseInt(b.dataset.idx, 10));
+    });
+    $('btnChargers').addEventListener('click', toggleChargePanel);
+    $('chargeClose').addEventListener('click', closeChargePanel);
+    $('chargeList').addEventListener('click', (e) => {
+      const b = (e.target && e.target.closest) ? e.target.closest('button[data-idx]') : null;
+      if (b) chargeGo(parseInt(b.dataset.idx, 10));
     });
     $('favList').addEventListener('click', onFavListClick);
     $('favAdd').addEventListener('click', openFavAddForm);
@@ -3584,10 +3743,12 @@
       const t = e.target;
       if (favIsOpen() && !(($('favPanel') && $('favPanel').contains(t)) || ($('btnFavorites') && $('btnFavorites').contains(t)))) closeFavPanel();
       if (parkIsOpen() && !(($('parkPanel') && $('parkPanel').contains(t)) || ($('btnParking') && $('btnParking').contains(t)))) closeParkPanel();
+      if (chargeIsOpen() && !(($('chargePanel') && $('chargePanel').contains(t)) || ($('btnChargers') && $('btnChargers').contains(t)))) closeChargePanel();
     });
     window.addEventListener('resize', () => {
       positionFavPanel();
       positionParkPanel();
+      positionChargePanel();
       if (!S.frame) return;
       layoutMapFrame();
       if (!S.map || S.mapFailed) return;
@@ -3665,7 +3826,7 @@
     });
     window.addEventListener('online', () => { if (S.remoteOn) { remoteConnect(); remotePollSoon(0); } });
 
-    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeParkPanel(); } });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeParkPanel(); closeChargePanel(); } });
   }
 
   /* ---------------- 시작 ---------------- */

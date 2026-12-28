@@ -182,6 +182,14 @@ body.sb-collapsed .sidebar { display: none; }
   .park-sub { font-size: 12px; }
 }
 
+/* ---------- ⚡ 충전소 패널 (가장 가까운 슈퍼차저 / 주변 전기차 충전소 2단) ---------- */
+.charge-sec-sc .park-sec-head { color: #ff8ea3; }
+.charge-sec-sc .park-sec-dot { background: #e11d48; box-shadow: 0 0 8px rgba(225, 29, 72, .75); }
+.charge-sec-sc .park-badge { background: #e11d48; box-shadow: 0 2px 10px rgba(225, 29, 72, .5); font-size: 19px; }
+.charge-sec-ev .park-sec-head { color: #6ee7b7; }
+.charge-sec-ev .park-sec-dot { background: #10b981; box-shadow: 0 0 8px rgba(16, 185, 129, .7); }
+.charge-sec-ev .park-badge { background: #10b981; box-shadow: 0 2px 10px rgba(16, 185, 129, .45); font-size: 19px; }
+
 /* ---------- 좌상단 HUD: 턴 카드 + 단속카메라 배너 세로 스택 (같은 폭·왼쪽 정렬) ---------- */
 .hud-left {
   position: fixed; top: 10px; left: calc(var(--sb-w) + 8px); width: var(--card-w);
