@@ -628,6 +628,11 @@ body.sb-collapsed .sidebar { display: none; }
   text-align: center; white-space: normal; word-break: keep-all;
 }
 /* 🔊 음성 테스트 버튼 + 결과 한 줄 */
+/* ---------- 🔊 안내 음량 슬라이더 (v37) ---------- */
+.vol-row { display: flex; align-items: center; gap: 10px; padding: 2px 0 10px; font-size: 15px; font-weight: 600; color: #334155; }
+.vol-lbl { flex: none; white-space: nowrap; }
+.vol-range { flex: 1; min-width: 0; height: 30px; accent-color: #1d4ed8; cursor: pointer; }
+.vol-val { flex: none; width: 46px; text-align: right; font-variant-numeric: tabular-nums; color: #1d4ed8; }
 .voice-test-row { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 8px; }
 .voice-test-row .btn-secondary { height: 42px; font-size: 15px; }
 .voice-test-msg { min-height: 17px; font-size: 12.5px; font-weight: 600; line-height: 1.35; color: #475569; word-break: keep-all; }

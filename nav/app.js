@@ -38,6 +38,16 @@
     catch (e) { toast('즐겨찾기를 저장하지 못했습니다'); return false; }
   }
   let FAV_LIST = loadFavs();
+  /* 🔊 내비 안내 음량(v37) — 이 기기 localStorage(nav_voice_vol_v1, 기본 100%) */
+  const VOICE_VOL_KEY = 'nav_voice_vol_v1';
+  function loadVoiceVol() {
+    try {
+      const raw = localStorage.getItem(VOICE_VOL_KEY);
+      if (raw == null) return 100;
+      const v = Number(raw);
+      return (isFinite(v) && v >= 0 && v <= 100) ? Math.round(v) : 100;
+    } catch (e) { return 100; }
+  }
   const GRID = 0.2;
   const R_EARTH = 6371000;
   const NAV_BASE = location.origin + location.pathname.replace(/index\.html$/, '');
@@ -64,9 +74,9 @@
     rot: { raf: 0, active: false, from: 0, to: 0, t0: 0, dur: 0 },
     dragJustEnded: 0,
     route: null, progress: 0, navActive: false, destination: null,
-    voiceOn: true, camShow: true,
-    audioCtx: null, audioUnlocked: false, audioEl: null, curClip: null,
-    activeNodes: [], etaBufs: new Map(), etaPlan: null,
+    voiceOn: true, voiceVol: loadVoiceVol(), camShow: true,
+    audioCtx: null, audioUnlocked: false, masterGain: null, audioEl: null, curClip: null,
+    activeNodes: [], etaBufs: new Map(), etaPlan: null, camBufs: new Map(), camPlan: null,
     lastAudioErr: '', autoBlockToastShown: false, autoBlockBound: false, ttsBroken: false,
     voice: { prio: 0, until: 0, speaking: false, lastOver: 0, curName: '', seq: 0, startGuardUntil: 0, lastSpokenAt: 0 },
     parkSeq: 0, parkItems: [],
@@ -830,19 +840,30 @@
   /* ---------------- 오디오 · 음성 (ko-kr-assistant-3 내장 MP3 + speechSynthesis 보조) ---------------- */
   // 내장 내비 안내 MP3 클립 (nav/audio/*.mp3 · 1번 목소리 ko-kr-assistant-3 밝은 여성)
   const CLIP_NAMES = ['start', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'roundabout', 'straight',
-    'cam_speed', 'cam_section', 'overspeed', 'arrive', 'sim_start'];
-  // 4단계 우선순위 (숫자가 작을수록 높음) — P1 단속·안전 | P2 도착·임박 회전(≤120m) | P3 사전 안내(>120m)·출발 | P4 직진·시뮬 시작
+    'fork_left', 'fork_right', 'cam_speed', 'cam_section', 'overspeed', 'arrive', 'sim_start'];
+  // 4단계 우선순위 (숫자가 작을수록 높음) — P1 단속·안전 | P2 도착·임박 회전(≤80m, v37) | P3 사전 안내(>80m)·출발 | P4 직진·시뮬 시작
   const CLIP_PRIO = {
     overspeed: 1, cam_speed: 1, cam_section: 1,
-    arrive: 2, left: 2, right: 2, uturn: 2, slight_left: 2, slight_right: 2, roundabout: 2,
+    arrive: 2, left: 2, right: 2, uturn: 2, slight_left: 2, slight_right: 2, roundabout: 2, fork_left: 2, fork_right: 2,
     start: 3, straight: 4, sim_start: 4
   };
+  // v37: 갈림길·진입로·출구(fork / on ramp / off ramp) 전용 좌/우 방향 클립
+  function forkClipOf(next) {
+    const t = next && next.type;
+    if (t !== 'fork' && t !== 'on ramp' && t !== 'off ramp') return null;
+    const mod = (next && next.modifier) || '';
+    if (mod.indexOf('left') >= 0) return 'fork_left';
+    if (mod.indexOf('right') >= 0) return 'fork_right';
+    return null;
+  }
   // 회전별 MP3 폴백 클립 — ko TTS 음성이 없는 기기(테슬라)나 speak() 실패 시 이 클립으로 재생
   function maneuverClip(next, desc) {
     const mod = (next && next.modifier) || '';
     if (desc && desc.kind === 'arrive') return 'arrive';
     if (mod === 'uturn' || (desc && desc.verb === '유턴')) return 'uturn';
     if ((next && next.type) === 'roundabout') return 'roundabout';
+    const fk = forkClipOf(next);
+    if (fk) return fk;
     if (mod === 'left') return 'left';
     if (mod === 'right') return 'right';
     if (mod === 'slight left') return 'slight_left';
@@ -858,7 +879,9 @@
   // (v32 는 13개 <audio> 를 만들고 unlockAudio 에서 전부 volume=0 play() 했다가 테슬라에서 전부 겹쳐 재생됐다)
   function clipUrl(name) {
     const s = String(name);
-    return s.indexOf('eta/') === 0 ? './audio/eta/' + s.slice(4) + '.mp3' : './audio/' + s + '.mp3';
+    if (s.indexOf('eta/') === 0) return './audio/eta/' + s.slice(4) + '.mp3';
+    if (s.indexOf('cam/') === 0) return './audio/cam/' + s.slice(4) + '.mp3'; // v37 단속 멘트 조각
+    return './audio/' + s + '.mp3';
   }
   function audioEl() {
     if (!S.audioEl) {
@@ -909,12 +932,23 @@
     }
   }
 
-  // v36: AudioContext 지연 생성(언락·ETA WebAudio 예약 재생이 같은 컨텍스트를 공유)
+  // v36: AudioContext 지연 생성(언락·ETA/단속 WebAudio 예약 재생이 같은 컨텍스트를 공유)
+  // v37: 내비 음성 전용 마스터 GainNode(S.masterGain) — 설정의 안내 음량(%)이 실시간 반영된다
   function ensureAudioCtx() {
     if (S.audioCtx) return S.audioCtx;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) S.audioCtx = new AC();
+      if (AC) {
+        S.audioCtx = new AC();
+        try {
+          if (typeof S.audioCtx.createGain === 'function') {
+            const g = S.audioCtx.createGain();
+            g.gain.value = clamp(S.voiceVol / 100, 0, 1);
+            g.connect(S.audioCtx.destination);
+            S.masterGain = g;
+          }
+        } catch (e2) { S.masterGain = null; }
+      }
     } catch (e) { recordAudioErr(e); }
     return S.audioCtx;
   }
@@ -950,23 +984,23 @@
     }
   }
 
-  // v36: ETA 조각 MP3 를 fetch → decodeAudioData 로 디코딩(재사용 캐시 최대 24개)
-  function loadEtaBuffer(ctx, name) {
-    if (S.etaBufs.has(name)) return Promise.resolve(S.etaBufs.get(name));
+  // v36/v37: 조각 MP3 를 fetch → decodeAudioData 로 디코딩(캐시 · ETA 는 etaBufs 최대 24개, 단속은 camBufs 최대 16개)
+  function loadClipBuffer(ctx, name, cache, cap) {
+    if (cache.has(name)) return Promise.resolve(cache.get(name));
     return fetch(clipUrl(name), { cache: 'force-cache' }).then((r) => {
-      if (!r || !r.ok) throw new Error('ETA fetch HTTP ' + (r && r.status));
+      if (!r || !r.ok) throw new Error('clip fetch HTTP ' + (r && r.status));
       return r.arrayBuffer();
     }).then((ab) => new Promise((res, rej) => {
       let done = false;
-      const ok = (b) => { if (done) return; done = true; if (b && b.duration > 0) res(b); else rej(new Error('ETA decode empty ' + name)); };
-      const fail = (e) => { if (done) return; done = true; rej(e || new Error('ETA decode failed ' + name)); };
+      const ok = (b) => { if (done) return; done = true; if (b && b.duration > 0) res(b); else rej(new Error('clip decode empty ' + name)); };
+      const fail = (e) => { if (done) return; done = true; rej(e || new Error('clip decode failed ' + name)); };
       try {
         const p = ctx.decodeAudioData(ab, ok, fail);
         if (p && typeof p.then === 'function') p.then(ok, fail);
       } catch (e) { fail(e); }
     })).then((buf) => {
-      S.etaBufs.set(name, buf);
-      while (S.etaBufs.size > 24) { const k = S.etaBufs.keys().next().value; S.etaBufs.delete(k); }
+      cache.set(name, buf);
+      while (cache.size > (cap || 24)) { const k = cache.keys().next().value; cache.delete(k); }
       return buf;
     });
   }
@@ -1024,7 +1058,7 @@
         a.currentTime = 0;
       } catch (e) { /* noop */ }
       if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* noop */ } }
-      a.muted = false; a.volume = 1;
+      a.muted = false; a.volume = clamp(S.voiceVol / 100, 0, 1); // v37: 설정 안내 음량
       a.src = clipUrl(name);
       try { a.load(); } catch (e) { /* noop */ }
       S.curClip = a;
@@ -1083,7 +1117,7 @@
       if (S.curClip) { try { S.curClip.onended = null; S.curClip.pause(); S.curClip.currentTime = 0; } catch (e) { /* noop */ } S.curClip = null; }
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'ko-KR'; u.rate = 1.05; u.pitch = 1; u.volume = 1;
+      u.lang = 'ko-KR'; u.rate = 1.05; u.pitch = 1; u.volume = clamp(S.voiceVol / 100, 0, 1); // v37: 설정 안내 음량
       const vs = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
       const ko = vs.find((x) => /^ko([-_]|$)/i.test(x.lang || ''));
       if (ko) u.voice = ko;
@@ -1145,6 +1179,64 @@
     return parts;
   }
 
+  // v37: 조각 MP3 연속 예약 재생 공용 헬퍼 — v36 ETA 출발 멘트에서 분리(단속 멘트 v37 과 함께 사용)
+  // parts: 클립 이름 배열 · opts: { seq, cache, cacheCap, planKey, onScheduled(totalMs, plan), onEnded(), onFail() }
+  //  - 조각을 전부 fetch·decodeAudioData 로 미리 디코딩한 뒤 t = currentTime + 0.02 부터
+  //    다음 조각 start = 이전 start + duration - 0.03 으로 WebAudio 시간축에 연속 예약(말소리 사이 ~20ms, 겹침 0).
+  //  - S.activeNodes 에 예약 노드를 추적해 새 안내·정지 시 stopActiveNodes() 로 즉시 끊는다.
+  //  - WebAudio 미지원·언락 전·디코딩 실패 시에만 opts.onFail() 폴백.
+  function playSeqWebAudio(parts, opts) {
+    const v = S.voice, my = opts.seq, o = opts;
+    if (v.seq !== my) return false;
+    const ctx = ensureAudioCtx();
+    if (!S.audioUnlocked || !ctx || typeof ctx.decodeAudioData !== 'function' || typeof ctx.createBufferSource !== 'function' || typeof fetch !== 'function') { if (o.onFail) o.onFail(); return false; }
+    // 컨텍스트가 suspended 면 resume 대기(최대 300ms) — 자동재생 차단이면 폴백으로 넘겨 토스트 안내
+    const running = ctx.state === 'running' ? Promise.resolve(true) : new Promise((res) => {
+      let done = false;
+      const fin = (ok) => { if (!done) { done = true; res(ok); } };
+      try {
+        const r = ctx.resume && ctx.resume();
+        if (r && typeof r.then === 'function') r.then(() => fin(ctx.state === 'running'), () => fin(false));
+      } catch (e) { /* noop */ }
+      setTimeout(() => fin(ctx.state === 'running'), 300);
+    });
+    const bufsP = Promise.all(parts.map((p) => loadClipBuffer(ctx, p, o.cache || S.etaBufs, o.cacheCap || 24)));
+    Promise.all([running, bufsP]).then((rs) => {
+      const ok = rs[0], bufs = rs[1];
+      if (v.seq !== my) return; // 디코딩 중 다른 안내·정지로 중단됨
+      if (!ok) { if (o.onFail) o.onFail(); return; }
+      let t = ctx.currentTime + ETA_LEAD_S;
+      const nodes = [], plan = [];
+      let lastEnd = t;
+      for (let i = 0; i < bufs.length; i++) {
+        const b = bufs[i];
+        const src = ctx.createBufferSource();
+        src.buffer = b;
+        src.connect(S.masterGain || ctx.destination); // v37: 마스터 음량 GainNode 경유
+        plan.push({ name: parts[i], start: t, dur: b.duration });
+        src.start(t);
+        nodes.push(src);
+        lastEnd = t + b.duration;
+        if (i < bufs.length - 1) t += b.duration - ETA_JOIN_OVERLAP_S;
+      }
+      S.activeNodes = nodes;
+      if (o.planKey) S[o.planKey] = plan;
+      const totalMs = Math.max(300, (lastEnd - ctx.currentTime) * 1000);
+      if (o.onScheduled) o.onScheduled(totalMs, plan);
+      const lastNode = nodes[nodes.length - 1];
+      if (lastNode) lastNode.onended = () => {
+        if (S.activeNodes === nodes) S.activeNodes = [];
+        if (o.onEnded) o.onEnded();
+      };
+    }).catch((e) => {
+      if (v.seq !== my) return;
+      stopActiveNodes();
+      recordAudioErr(e);
+      if (o.onFail) o.onFail();
+    });
+    return true;
+  }
+
   function announceStartVoice(route) {
     const v = S.voice;
     if (!S.voiceOn) { v.startGuardUntil = 0; return false; }
@@ -1199,60 +1291,75 @@
       });
       if (!ok) finish();
     };
-    // v36 WebAudio: 조각을 모두 디코딩한 뒤 샘플 단위로 연속 예약 재생(무간격)
-    const web = () => {
-      if (v.seq !== my) return;
-      const ctx = ensureAudioCtx();
-      if (!S.audioUnlocked || !ctx || typeof ctx.decodeAudioData !== 'function' || typeof ctx.createBufferSource !== 'function' || typeof fetch !== 'function') { step(0); return; }
-      // 컨텍스트가 suspended 면 resume 대기(최대 300ms) — 자동재생 차단이면 v35 폴백으로 넘겨 토스트 안내
-      const running = ctx.state === 'running' ? Promise.resolve(true) : new Promise((res) => {
-        let done = false;
-        const fin = (ok) => { if (!done) { done = true; res(ok); } };
-        try {
-          const r = ctx.resume && ctx.resume();
-          if (r && typeof r.then === 'function') r.then(() => fin(ctx.state === 'running'), () => fin(false));
-        } catch (e) { /* noop */ }
-        setTimeout(() => fin(ctx.state === 'running'), 300);
-      });
-      const bufsP = Promise.all(parts.map((p) => loadEtaBuffer(ctx, p)));
-      Promise.all([running, bufsP]).then((rs) => {
-        const ok = rs[0], bufs = rs[1];
-        if (v.seq !== my) return; // 디코딩 중 다른 안내·정지로 중단됨
-        if (!ok) { step(0); return; }
-        let t = ctx.currentTime + ETA_LEAD_S;
-        const nodes = [], plan = [];
-        let lastEnd = t;
-        for (let i = 0; i < bufs.length; i++) {
-          const b = bufs[i];
-          const src = ctx.createBufferSource();
-          src.buffer = b;
-          src.connect(ctx.destination);
-          plan.push({ name: parts[i], start: t, dur: b.duration });
-          src.start(t);
-          nodes.push(src);
-          lastEnd = t + b.duration;
-          if (i < bufs.length - 1) t += b.duration - ETA_JOIN_OVERLAP_S;
-        }
-        S.activeNodes = nodes;
-        S.etaPlan = plan;
+    // v36 WebAudio: 조각을 모두 디코딩한 뒤 샘플 단위로 연속 예약 재생(무간격) — v37 공용 헬퍼
+    playSeqWebAudio(parts, {
+      seq: my, cache: S.etaBufs, cacheCap: 24, planKey: 'etaPlan',
+      onScheduled: (totalMs) => {
         const pnow = performance.now();
-        const totalMs = Math.max(300, (lastEnd - ctx.currentTime) * 1000);
         v.until = pnow + totalMs + 600;
         v.startGuardUntil = Math.max(v.startGuardUntil, pnow + totalMs + 900);
         v.lastSpokenAt = pnow;
-        const lastNode = nodes[nodes.length - 1];
-        if (lastNode) lastNode.onended = () => {
-          if (S.activeNodes === nodes) S.activeNodes = [];
-          finish();
-        };
-      }).catch((e) => {
-        if (v.seq !== my) return;
-        stopActiveNodes();
-        recordAudioErr(e);
-        step(0); // WebAudio 디코딩 실패 시에만 v35 단일 Audio 순차 체인 폴백
-      });
+      },
+      onEnded: finish,
+      onFail: () => step(0) // WebAudio 사용 불가·디코딩 실패 시에만 v35 단일 Audio 순차 체인 폴백
+    });
+    return true;
+  }
+
+  // v37: 단속 멘트 — "전방에 N킬로미터 과속/구간 단속입니다."
+  //  - nav/audio/cam/prefix.mp3 → spd_XX.mp3 → suffix_speed/section.mp3 (ko-kr-assistant-3 · 1.15배속 · 24kHz 모노 48kbps)
+  //  - 제한속도가 30~120 중 10단위에 정확히 해당할 때만 WebAudio 연속 예약 재생(P1 최우선 · 무간격)
+  //  - 그 외(20·25 등)나 WebAudio 불가·디코딩 실패 시에는 기존 cam_speed.mp3 / cam_section.mp3 로 폴백(가장 가까운 10단위 매칭 안 함)
+  const CAM_SPD_LIMITS = [30, 40, 50, 60, 70, 80, 90, 100, 110, 120];
+  function camVoiceParts(lim, kind) {
+    const n = Number(lim);
+    if (CAM_SPD_LIMITS.indexOf(n) < 0) return null;
+    return ['cam/prefix', 'cam/spd_' + n, kind === 'section' ? 'cam/suffix_section' : 'cam/suffix_speed'];
+  }
+  function playCamVoice(lim, kind) {
+    const v = S.voice;
+    if (!S.voiceOn) return false;
+    const clip = kind === 'section' ? 'cam_section' : 'cam_speed';
+    const parts = camVoiceParts(lim, kind);
+    if (!parts) return playClip(clip, 1);
+    const now = performance.now();
+    // 같은 P1 안내가 이미 재생 중이면 겹치지 않게 양보(playClip 의 P1 규칙과 동일)
+    if (voiceBusy() && v.prio && v.prio <= 1) return false;
+    v.seq++;
+    const my = v.seq;
+    v.prio = 1;
+    v.until = now + 5000;
+    v.lastSpokenAt = now;
+    // 남아 있는 이전 예약 노드·단일 Audio 재생 정리(겹침 0)
+    stopActiveNodes();
+    try {
+      const a = S.audioEl;
+      if (a) { a.onended = null; a.onerror = null; a.onplaying = null; a.onpause = null; a.pause(); a.currentTime = 0; }
+      S.curClip = null;
+    } catch (e) { /* noop */ }
+    if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* noop */ } }
+    const finish = () => {
+      if (v.seq !== my) return;
+      v.prio = 0; v.until = 0; v.curName = '';
     };
-    web();
+    // 조각들을 미리 HTTP 캐시에 받아 둔다
+    try {
+      for (let i = 0; i < parts.length; i++) if (typeof fetch === 'function') fetch(clipUrl(parts[i]), { cache: 'force-cache' }).catch(() => { });
+    } catch (e) { /* noop */ }
+    const fallback = () => {
+      if (v.seq !== my) return;
+      if (!playClip(clip, { prio: 1, internal: true, seq: my })) finish();
+    };
+    playSeqWebAudio(parts, {
+      seq: my, cache: S.camBufs, cacheCap: 16, planKey: 'camPlan',
+      onScheduled: (totalMs) => {
+        const pnow = performance.now();
+        v.until = pnow + totalMs + 600;
+        v.lastSpokenAt = pnow;
+      },
+      onEnded: finish,
+      onFail: fallback // 기존 cam_speed / cam_section 단일 클립 폴백
+    });
     return true;
   }
 
@@ -2254,8 +2361,8 @@
     // 차선 안내: 다음 회전 지점에 실제 OSRM lanes 데이터가 있고 500m 안일 때만 표시
     renderLaneBar(next.lanes && next.lanes.length && desc.kind !== 'arrive' && d > 1 && d <= LANE_SHOW_DIST ? next.lanes : null);
     updateRoadPill();
-    // 음성: 500m / 150m / 직전(30m)
-    const ths = [500, 150, 30];
+    // 음성: 500m / 150m 사전 안내 · 80m 임박("잠시 후 …") — v37: "잠시 후" 멘트는 교차로 80m 이내에서만(시내 3~5초 전)
+    const ths = [500, 150, 80];
     let chosen = null;
     for (let i = 0; i < ths.length; i++) {
       const th = ths[i];
@@ -2282,20 +2389,23 @@
   }
 
   function speakManeuver(next, desc, k, d, th) {
-    const near = th === 30;
+    const near = th === 80; // v37: "잠시 후" 멘트는 교차로 80m 이내에서만(기존 30m)
     const dd = Math.max(10, Math.round(d / 10) * 10) + '미터 앞';
     const lead = near ? '잠시 후, ' : dd + ', ';
     const sh = next && next.shop && next.shop.name ? next.shop : null;
     const mod = (next && next.modifier) || '';
     const isSlight = mod === 'slight left' || mod === 'slight right';
-    // P2: 임박한 회전(120m 이내) · P3: 사전 회전 안내(120m 초과) · P4: 자잘한 완만한 커브(조용할 때만)
-    const turnPrio = d <= 120 ? 2 : 3;
+    // P2: 임박한 회전(80m 이내) · P3: 사전 회전 안내(80m 초과) · P4: 자잘한 완만한 커브(조용할 때만)
+    const turnPrio = d <= 80 ? 2 : 3;
     // 목적지 도착은 항상 안내
     if (desc.kind === 'arrive') { playClip('arrive', 2); return; }
     // 계속 직진 · 도로명만 바뀌는 직진 이어가기는 음성 생략 (화면 표시는 유지)
     if (desc.kind === 'straight') return;
     // 상가명이 없는 방향 전환·유턴·큰 분기는 내장 MP3 (우선순위 큐 적용)
     const fbClip = maneuverClip(next, desc);
+    // v37: 갈림길·진입로·출구(fork / on ramp / off ramp)는 전용 방향 클립으로 명확히 안내 (P2 임박 / P3 사전)
+    const forkClip = forkClipOf(next);
+    if (forkClip) { playClip(forkClip, turnPrio); return; }
     if (!sh) {
       let clip = null;
       if (desc.verb === '유턴' || mod === 'uturn') clip = 'uturn';
@@ -2305,9 +2415,10 @@
       else if (mod === 'slight left') clip = 'slight_left';
       else if (mod === 'slight right') clip = 'slight_right';
       if (clip) {
-        if (isSlight) playMinorVoice(() => playClip(clip, 4));
-        else playClip(clip, turnPrio);
-        return;
+        if (isSlight) { playMinorVoice(() => playClip(clip, 4)); return; }
+        // v37: "잠시 후 …" 클립은 80m 임박에서만 재생 — 사전 안내(500m·150m)에서는 거리 문구 경로로 넘어간다
+        // (ko 음성 없는 테슬라는 사전 단계에서 조용하고, 80m 에서 "잠시 후 좌/우회전입니다." 클립을 재생)
+        if (near) { playClip(clip, turnPrio); return; }
       }
     }
     // 상가명이 들어간 동적 문장 · 갈림길·합류·진입로: speechSynthesis 보조 → ko 음성 없음/실패 시 fbClip MP3 로 자동 폴백
@@ -2322,10 +2433,11 @@
         phrase = lead + block + ', ' + spot + '에서 ' + desc.verb + '입니다.';
       }
     } else {
-      phrase = near ? blockManeuverText(desc, k).voice + '입니다.' : lead + blockManeuverText(desc, k).voice + '입니다.';
+      phrase = lead + blockManeuverText(desc, k).voice + '입니다.';
     }
     if (isSlight) playMinorVoice(() => speak(phrase, { prio: 4, fallbackClip: fbClip }));
-    else speak(phrase, { prio: turnPrio, fallbackClip: fbClip });
+    // v37: 사전 안내에서 "잠시 후 …" 클립으로 폴백되지 않게 fallbackClip 은 80m 임박(near)에서만
+    else speak(phrase, { prio: turnPrio, fallbackClip: near ? fbClip : null });
   }
 
   /* ---------------- 카메라 경고 ---------------- */
@@ -2443,7 +2555,7 @@
       S.ann.over.delete(key);
     }
     if (camFire) {
-      playClip(c.type === 2 ? 'cam_section' : 'cam_speed', 1);
+      playCamVoice(c.lim, c.type === 2 ? 'section' : 'speed'); // v37: "전방에 N킬로미터 과속/구간 단속입니다."
       beep(2);
     }
   }
@@ -2985,7 +3097,23 @@
     if (!S.voiceOn) stopVoice();
   }
 
-  // 🔊 음성 테스트 버튼 — right.mp3를 바로 재생하고 성공/실패 사유를 버튼 아래 한 줄로 표시
+  // v37: 안내 음량(%) 설정 — 슬라이더 · localStorage(nav_voice_vol_v1) · Audio 엘리먼트/WebAudio GainNode 실시간 반영
+  function setVoiceVol(v) {
+    let n = Number(v);
+    if (!isFinite(n)) n = 100;
+    n = Math.round(clamp(n, 0, 100));
+    S.voiceVol = n;
+    try { localStorage.setItem(VOICE_VOL_KEY, String(n)); } catch (e) { /* noop */ }
+    if (S.masterGain) { try { S.masterGain.gain.value = n / 100; } catch (e) { /* noop */ } }
+    if (S.audioEl) { try { S.audioEl.volume = n / 100; } catch (e) { /* noop */ } }
+    const r = $('setVoiceVol');
+    if (r && String(r.value) !== String(n)) r.value = String(n);
+    const lab = $('setVoiceVolVal');
+    if (lab) lab.textContent = n + '%';
+    return n;
+  }
+
+  // 🔊 음성 테스트 버튼 — right.mp3를 바로 재생하고 성공/실패 사유를 버튼 아래 한 줄로 표시 (v37: 설정 안내 음량 적용)
   function voiceTest() {
     const msg = $('testVoiceMsg');
     const show = (t, cls) => {
@@ -4389,6 +4517,13 @@
     $('btnVoice').addEventListener('click', toggleVoice);
     $('setVoice').addEventListener('click', toggleVoice);
     $('testVoice').addEventListener('click', voiceTest);
+    // v37: 🔊 안내 음량 슬라이더 (0~100%, 5% 간격 · localStorage 저장)
+    const volEl = $('setVoiceVol');
+    if (volEl) {
+      const onVol = () => setVoiceVol(volEl.value);
+      volEl.addEventListener('input', onVol);
+      volEl.addEventListener('change', onVol);
+    }
     $('btnTraffic').addEventListener('click', toggleTraffic);
     $('setTraffic').addEventListener('click', toggleTraffic);
     $('setCam').addEventListener('click', toggleCam);
@@ -4474,7 +4609,9 @@
       setTimeout(() => { try { $('ssInput').focus(); } catch (e) { /* noop */ } }, 180);
     }
     setInterval(updateBottomBar, 15000);
+    setVoiceVol(S.voiceVol); // v37: 저장된 안내 음량을 슬라이더 UI·GainNode 에 반영
     window.__nav = S;
+    window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS }; // v37 진단용
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

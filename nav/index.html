@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=36">
+<link rel="stylesheet" href="style.css?v=37">
 </head>
 <body class="theme-light">
 
@@ -313,6 +313,11 @@
       </div>
       <div class="card">
         <div class="toggle-row"><span>🔊 음성 안내</span><button id="setVoice" class="toggle on">ON</button></div>
+        <div class="vol-row">
+          <span class="vol-lbl">🔈 안내 음량</span>
+          <input id="setVoiceVol" class="vol-range" type="range" min="0" max="100" step="5" value="100" aria-label="안내 음량">
+          <span id="setVoiceVolVal" class="vol-val">100%</span>
+        </div>
         <div class="voice-test-row">
           <button id="testVoice" class="btn-secondary">🔊 음성 테스트</button>
           <div id="testVoiceMsg" class="voice-test-msg">탭하면 right.mp3 안내 음성을 바로 재생합니다</div>
@@ -385,6 +390,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=36"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>
