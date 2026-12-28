@@ -86,7 +86,7 @@
     pos: { lat: HOME.lat, lng: HOME.lng, heading: 0, speed: null, source: 'fallback' },
     follow: true,
     mapWrap: null, frame: null, mapRot: 0,
-    view3d: loadView3d(), tiltApplied: false,
+    view3d: loadView3d(), tiltApplied: false, routeFit: false,
     rot: { raf: 0, active: false, from: 0, to: 0, t0: 0, dur: 0 },
     dragJustEnded: 0,
     route: null, progress: 0, navActive: false, destination: null,
@@ -314,8 +314,8 @@
   function shortestDelta(from, to) { return ((((to - from) % 360) + 540) % 360) - 180; }
 
   function tiltWanted() {
-    // 3D 는 주행 추종(Heading-Up) 중에만 — 전체 보기(overview)·첫 검색 화면·정지 중·드래그로 정북 고정 시엔 2D 로 펴진다
-    return !!(S.view3d && S.route && S.navActive && S.follow && !S.overview && S.map && !S.mapFailed);
+    // 3D 는 주행 추종(Heading-Up) 중에만 — 전체 보기(overview)·경로 전체 맞춤(fitRoute)·첫 검색 화면·정지 중·드래그로 정북 고정 시엔 2D 로 펴진다
+    return !!(S.view3d && S.route && S.navActive && S.follow && !S.overview && !S.routeFit && S.map && !S.mapFailed);
   }
   // v50: #mapWrap 컨테이너 크기가 바뀌면(2D↔3D · 창 크기 변경) 네이버 지도에도 새 크기를 알려준다
   // (refresh() 만으로는 네이버 내부 getSize() 가 예전 크기 그대로여서 지도 중심·타일이 어긋난다)
@@ -339,7 +339,7 @@
     layoutMapFrame(); // 3D 는 원근으로 화면 네 모서리까지 덮을 만큼 지도 컨테이너를 크게
     syncMapSizeToFrame();
     // 크기가 바뀌면 지도 중심이 내 차에서 벗어나므로(네이버가 새 중심을 컨테이너 중앙으로 재배치) 추종 중이면 다시 내 차로
-    if (S.route && S.navActive && S.follow && !S.overview) applyFollowView(S.pos.lat, S.pos.lng, followZoomFor(S.sim.on ? S.sim.speed : S.pos.speed));
+    if (S.route && S.navActive && S.follow && !S.overview && !S.routeFit) applyFollowView(S.pos.lat, S.pos.lng, followZoomFor(S.sim.on ? S.sim.speed : S.pos.speed));
     updatePosMarker(S.pos.lat, S.pos.lng, S.pos.heading); // 내 차 스케일·세로 보정 갱신
     updateViewButtons();
     return true;
@@ -642,8 +642,10 @@
   // Heading-Up: 래퍼 회전 피벗이 바로 그 지점이고 지도 중심 = 내 차이므로, 지도 중심을 내 차에 두기만 하면 된다.
   function applyFollowView(lat, lng, zoom) {
     if (!S.map || S.mapFailed) return;
+    S.routeFit = false; // v50: 클로즈업 주행 추종 시작 → 경로 전체 맞춤에서 벗어남(3D 기울기 허용)
     const z = clamp(Math.round(zoom), 6, 20);
     mapSetView(lat, lng, z); // 지도 중심이 피벗(50%, 78%)에 나타난다 → 내 차가 그 자리에 고정
+    applyMapTilt();
   }
 
   // 부드러운 추종: GPS/시뮬 위치가 갱신되면 그 사이를 짧게 보간해
@@ -2411,6 +2413,7 @@
   function fitRoute(route) {
     S.follow = true;
     S.userZoom = null;
+    S.routeFit = true; // v50: 경로 전체 맞춤 뷰 → 3D 라도 잠시 2D 수직 항공뷰로 편다
     followStopAnim();
     updateRecenter();
     if (!S.map || S.mapFailed) return;
