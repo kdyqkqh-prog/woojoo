@@ -66,6 +66,7 @@
     route: null, progress: 0, navActive: false, destination: null,
     voiceOn: true, camShow: true,
     audioCtx: null, audioUnlocked: false, clipPool: null, curClip: null,
+    voice: { prio: 0, until: 0, speaking: false, lastOver: 0, curName: '', seq: 0 },
     parkSeq: 0, parkItems: [],
     sim: { on: false, s: 0, speed: 50, last: 0, timer: null },
     ss: { timer: null, seq: 0 },
@@ -809,6 +810,13 @@
   // 내장 내비 안내 MP3 클립 (nav/audio/*.mp3 · 1번 목소리 ko-kr-assistant-3 밝은 여성)
   const CLIP_NAMES = ['start', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'straight',
     'cam_speed', 'cam_section', 'overspeed', 'arrive', 'sim_start'];
+  // 4단계 우선순위 (숫자가 작을수록 높음) — P1 단속·안전 | P2 도착·임박 회전(≤120m) | P3 사전 안내(>120m)·출발 | P4 직진·시뮬 시작
+  const CLIP_PRIO = {
+    overspeed: 1, cam_speed: 1, cam_section: 1,
+    arrive: 2, left: 2, right: 2, uturn: 2, slight_left: 2, slight_right: 2,
+    start: 3, straight: 4, sim_start: 4
+  };
+  const OVERSPEED_COOLDOWN_MS = 7000; // 같은 overspeed 연속 스팸 방지 쿨타임
 
   function preloadClips() {
     try {
@@ -857,47 +865,97 @@
     } catch (e) { /* noop */ }
   }
 
+  // 지금 소리가 재생 중인지 (MP3 또는 speechSynthesis)
+  function voiceBusy() {
+    const v = S.voice, now = performance.now();
+    if (S.curClip) {
+      try { if (!S.curClip.paused && !S.curClip.ended) return true; } catch (e) { /* noop */ }
+    }
+    if (v.speaking && now < v.until) return true;
+    if (v.prio && now < v.until) return true;
+    return false;
+  }
+
   // 이전 안내(MP3·speechSynthesis)를 모두 멈춰 겹침 방지
   function stopVoice() {
+    S.voice.seq++;
+    S.voice.prio = 0; S.voice.until = 0; S.voice.speaking = false; S.voice.curName = '';
     try {
-      if (S.curClip) { S.curClip.pause(); S.curClip.currentTime = 0; S.curClip = null; }
+      if (S.curClip) { S.curClip.onended = null; S.curClip.pause(); S.curClip.currentTime = 0; S.curClip = null; }
     } catch (e) { /* noop */ }
     if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* noop */ } }
   }
 
-  // 내장 MP3 클립 재생 (실패/차단 시 조용히 무시 · 소리 끔 토글 준수)
-  function playClip(name, force) {
-    if (!S.voiceOn && !force) return false;
+  // 내장 MP3 클립 재생 — 4단계 우선순위 큐
+  // opts: 숫자(우선순위) 또는 { prio, force }
+  //  - 현재 재생 중인 안내보다 우선순위가 높을 때(숫자가 작을 때)만 끊고 즉시 재생
+  //  - 같거나 낮으면 겹치지 않게 깔끔히 무시(skip)
+  //  - 재생 실패/차단은 조용히 무시, '소리 끔' 토글 준수
+  function playClip(name, opts) {
+    const o = (typeof opts === 'number') ? { prio: opts } : (opts || {});
+    if (!S.voiceOn && !o.force) return false;
     try {
       preloadClips();
       const a = S.clipPool && S.clipPool[name];
       if (!a) return false;
+      const prio = o.prio || CLIP_PRIO[name] || 3;
+      const v = S.voice, now = performance.now();
+      // 같은 overspeed 연속 스팸 방지 (7초 쿨타임)
+      if (name === 'overspeed' && !o.force && now - v.lastOver < OVERSPEED_COOLDOWN_MS) return false;
+      // 현재 재생 중인 안내보다 우선순위가 높을 때만 중단 · 같거나 낮으면 무시
+      if (!o.force && voiceBusy() && v.prio && v.prio <= prio) return false;
+      // 기존 안내 중단 (새 우선순위가 더 높을 때만 여기까지 온다)
+      v.seq++;
+      const my = v.seq;
+      try { if (S.curClip && S.curClip !== a) { S.curClip.onended = null; S.curClip.pause(); S.curClip.currentTime = 0; } } catch (e) { /* noop */ }
       if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* noop */ } }
-      if (S.curClip && S.curClip !== a) { try { S.curClip.pause(); S.curClip.currentTime = 0; } catch (e) { /* noop */ } }
-      try { a.pause(); a.currentTime = 0; } catch (e) { /* noop */ }
+      try { a.onended = null; a.pause(); a.currentTime = 0; } catch (e) { /* noop */ }
       a.muted = false;
       S.curClip = a;
+      v.prio = prio; v.speaking = false; v.curName = name;
+      if (name === 'overspeed') v.lastOver = now;
+      let dur = 0;
+      try { if (isFinite(a.duration) && a.duration > 0) dur = a.duration * 1000; } catch (e) { /* noop */ }
+      v.until = now + (dur > 0 ? dur + 250 : 3000);
+      a.onended = () => {
+        if (v.seq === my && S.curClip === a) { S.curClip = null; v.prio = 0; v.until = 0; v.curName = ''; }
+      };
       const p = a.play();
-      if (p && typeof p.catch === 'function') p.catch(() => { });
+      if (p && typeof p.catch === 'function') p.catch(() => {
+        if (v.seq === my && S.curClip === a) { S.curClip = null; v.prio = 0; v.until = 0; v.curName = ''; }
+      });
       return true;
     } catch (e) { return false; }
   }
 
-  // 동적 문장(상가명 포함 · 갈림길·합류 등) 보조: speechSynthesis (MP3 재생 전에 중지해 겹침 방지)
-  function speak(text, force) {
-    if (!S.voiceOn && !force) return;
-    if (!S.audioUnlocked) return;
-    if (!('speechSynthesis' in window)) return;
+  // 동적 문장(상가명 포함 · 갈림길·합류 등) 보조: speechSynthesis — playClip과 같은 우선순위 큐에 참여
+  // opts: 숫자(우선순위) 또는 { prio, force }
+  function speak(text, opts) {
+    const o = (typeof opts === 'number') ? { prio: opts } : (opts || {});
+    if (!S.voiceOn && !o.force) return false;
+    if (!S.audioUnlocked) return false;
+    if (!('speechSynthesis' in window)) return false;
+    if (!text) return false;
+    const prio = o.prio || 3;
+    const v = S.voice, now = performance.now();
+    if (!o.force && voiceBusy() && v.prio && v.prio <= prio) return false;
     try {
-      if (S.curClip) { try { S.curClip.pause(); S.curClip.currentTime = 0; } catch (e) { /* noop */ } S.curClip = null; }
+      v.seq++;
+      const my = v.seq;
+      if (S.curClip) { try { S.curClip.onended = null; S.curClip.pause(); S.curClip.currentTime = 0; } catch (e) { /* noop */ } S.curClip = null; }
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'ko-KR'; u.rate = 1.05; u.pitch = 1; u.volume = 1;
       const vs = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
-      const ko = vs.find((v) => /^ko/i.test(v.lang || ''));
+      const ko = vs.find((x) => /^ko/i.test(x.lang || ''));
       if (ko) u.voice = ko;
+      v.prio = prio; v.speaking = true; v.curName = 'speech';
+      v.until = now + Math.max(1800, String(text).length * 190);
+      const fin = () => { if (v.seq === my) { v.speaking = false; v.prio = 0; v.until = 0; v.curName = ''; } };
+      u.onend = fin; u.onerror = fin;
       speechSynthesis.speak(u);
-    } catch (e) { /* noop */ }
+      return true;
+    } catch (e) { return false; }
   }
 
   function beep(count, freq, dur) {
@@ -1898,8 +1956,10 @@
     const dd = Math.max(10, Math.round(d / 10) * 10) + '미터 앞';
     const lead = near ? '잠시 후, ' : dd + ', ';
     const sh = next && next.shop && next.shop.name ? next.shop : null;
-    // 상가명이 없는 회전·직진·유턴·도착은 ko-kr-assistant-3 내장 MP3로 즉시 안내
-    if (desc.kind === 'arrive') { playClip('arrive'); return; }
+    // P2: 임박한 회전(120m 이내) · P3: 사전 회전 안내(120m 초과) · P4: 직진
+    const turnPrio = d <= 120 ? 2 : 3;
+    // 상가명이 없는 회전·직진·유턴·도착은 ko-kr-assistant-3 내장 MP3로 즉시 안내 (우선순위 큐 적용)
+    if (desc.kind === 'arrive') { playClip('arrive', 2); return; }
     if (!sh) {
       const mod = (next && next.modifier) || '';
       let clip = null;
@@ -1909,9 +1969,9 @@
       else if (mod === 'right') clip = 'right';
       else if (mod === 'slight left') clip = 'slight_left';
       else if (mod === 'slight right') clip = 'slight_right';
-      if (clip) { playClip(clip); return; }
+      if (clip) { playClip(clip, clip === 'straight' ? 4 : turnPrio); return; }
     }
-    // 상가명이 들어간 동적 문장 · 갈림길·합류·진입로·회전교차로: speechSynthesis 보조
+    // 상가명이 들어간 동적 문장 · 갈림길·합류·진입로·회전교차로: speechSynthesis 보조 (같은 우선순위 큐에 참여)
     let phrase;
     if (desc.kind === 'straight') {
       if (sh) phrase = lead + shopSpot(sh) + (sh.dist <= 25 ? '를 지나 ' : '을 지나 ') + '계속 직진입니다.';
@@ -1928,7 +1988,7 @@
     } else {
       phrase = near ? blockManeuverText(desc, k).voice + '입니다.' : lead + blockManeuverText(desc, k).voice + '입니다.';
     }
-    speak(phrase);
+    speak(phrase, desc.kind === 'straight' ? 4 : turnPrio);
   }
 
   /* ---------------- 카메라 경고 ---------------- */
@@ -2006,18 +2066,19 @@
     for (let i = 0; i < ths.length; i++) {
       if (d <= ths[i] && !S.ann.cam.has(key + ':' + ths[i])) chosen = ths[i];
     }
-    if (chosen != null) {
-      for (let i = 0; i < ths.length; i++) if (ths[i] >= chosen) S.ann.cam.add(key + ':' + ths[i]);
-      const dd = Math.max(10, Math.round(d / 10) * 10);
-      playClip(c.type === 2 ? 'cam_section' : 'cam_speed');
-      beep(2);
-    }
+    const camFire = chosen != null;
+    if (camFire) for (let i = 0; i < ths.length; i++) if (ths[i] >= chosen) S.ann.cam.add(key + ':' + ths[i]);
+    // P1 동시 발생 시 과속 경고를 먼저 재생 (같은 P1인 단속 예고는 우선순위 규칙상 생략)
     if (over && !S.ann.over.has(key)) {
       S.ann.over.add(key);
-      playClip('overspeed');
+      playClip('overspeed', 1);
       beep(4, 1040, 0.09);
     } else if (!over) {
       S.ann.over.delete(key);
+    }
+    if (camFire) {
+      playClip(c.type === 2 ? 'cam_section' : 'cam_speed', 1);
+      beep(2);
     }
   }
 
