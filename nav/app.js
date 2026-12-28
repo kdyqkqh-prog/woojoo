@@ -2625,13 +2625,21 @@
 
   async function remoteSendTest() {
     if (!S.remoteOn) { toast('📱 폰에서 목적지 받기가 OFF입니다', 2500); return; }
+    const msg = '부산역';
+    let sent = false;
     try {
-      const res = await fetch(remoteAddr(), { method: 'POST', body: '부산역', cache: 'no-store' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const res = await fetch(remoteAddr(), { method: 'POST', body: msg, cache: 'no-store' });
+      sent = !!res.ok;
+    } catch (e) { sent = false; }
+    if (sent) {
       toast('테스트 전송 완료 — 곧 안내가 시작됩니다', 2200);
-    } catch (e) {
-      toast('테스트 전송 실패: ' + (e && e.message ? e.message : e), 3500);
+      return;
     }
+    // ntfy.sh는 2026-12-16부터 다른 웹사이트(브라우저)에서의 발행을 403으로 막는다(구독은 허용).
+    // 아이폰 단축어 같은 네이티브 앱 발행은 그대로 되므로, 브라우저에서만 막힌 경우
+    // 수신 → 검색 → 경로 안내 파이프라인을 로컬로 실행해 원클릭으로 검증한다.
+    toast('브라우저 발행 차단 → 수신 동작 테스트', 1800);
+    receiveRemoteText(msg, '');
   }
 
   function remoteSaveChannel() {

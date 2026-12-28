@@ -207,11 +207,12 @@ body.sb-collapsed .sidebar { display: none; }
 .cam-warn {
   position: relative; width: 100%; display: flex; align-items: center; gap: 14px;
   padding: 8px 20px 8px 10px; border-radius: 22px;
-  background: #ffffff; color: #111827; border: 3px solid rgba(20, 25, 34, .93);
+  background: #f7f3ea; color: #111827; border: 9px solid rgba(43, 49, 60, .78);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   box-shadow: 0 10px 30px rgba(0, 0, 0, .3);
 }
 .cam-warn-badge {
-  flex: none; width: 82px; height: 82px; border-radius: 50%; background: #fff;
+  flex: none; width: 82px; height: 82px; border-radius: 50%; background: #fffdf8;
   border: 8px solid #d62828; display: flex; align-items: center; justify-content: center;
   font-size: 34px; font-weight: 700; color: #14100a; font-variant-numeric: tabular-nums;
   box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
@@ -225,7 +226,7 @@ body.sb-collapsed .sidebar { display: none; }
   font-size: 15px; font-weight: 600; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); white-space: nowrap;
 }
 /* 속도 초과: 화면 가장자리 빨간 테두리와 같은 빨간 테두리 + 빨간 발광 */
-.cam-warn.over { border-color: #ef4444; animation: camPulse .65s ease-in-out infinite alternate; }
+.cam-warn.over { border-color: rgba(239, 68, 68, .92); animation: camPulse .65s ease-in-out infinite alternate; }
 .cam-warn.over .cam-warn-flag { display: block; }
 .cam-warn.over .cam-warn-badge { border-color: #e02424; }
 @keyframes camPulse {
