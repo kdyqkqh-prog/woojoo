@@ -80,7 +80,10 @@
     shopCache: new Map(), shopPending: new Map(), shopToken: 0, shopNet: { ovFail: 0, kkFail: 0 },
     kakaoPlaces: null, kakaoReady: false, kakaoLoading: false, kakaoErr: '', kakaoReadyP: null, kakaoReadyResolve: null,
     remoteOn: true, remoteCh: '',
-    remote: { es: null, seq: 0, startedAt: 0, lastTime: 0, seen: {}, sseOpen: false, pollOk: false, pollBusy: false, pollTimer: null, openTimer: null }
+    remote: { es: null, seq: 0, startedAt: 0, lastTime: 0, seen: {}, sseOpen: false, pollOk: false, pollBusy: false, pollTimer: null, openTimer: null },
+    // 🚦 실시간 신호등 (키는 이 기기 localStorage에만 저장 · 공개 저장소에 없음)
+    tl: { key: '', loaded: false, loading: false, regions: [], regionLabel: '', active: null, data: null, pageMap: null,
+      lastFetchAt: 0, lastFetchId: '', fetchBusy: false, failCount: 0, failUntil: 0, timer: null }
   };
 
   /* ---------------- 유틸 ---------------- */
@@ -2127,6 +2130,7 @@
     const lim = c.lim;
     const isPassing = d <= 20;
     $('camWarnLim').textContent = lim > 0 ? String(lim) : '!';
+    $('camWarnLim').classList.toggle('three', (lim > 0 ? String(lim) : '!').length >= 3);
     $('camWarnDist').textContent = isPassing ? '통과!' : fmtDistShort(d);
     // 구간단속(type 2)만 원 안쪽 '구간' 글자 + 오른쪽 다크 박스(평균속도 / 남은시간) 표시
     const isSection = c.type === 2;
@@ -2633,7 +2637,7 @@
     document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('hidden', p.id !== 'panel-' + name));
     document.querySelectorAll('.dnav').forEach((b) => b.classList.toggle('active', b.dataset.panel === name));
     $('drawerTitle').textContent = PANEL_TITLES[name] || '메뉴';
-    if (name === 'settings') updateSimTexts();
+    if (name === 'settings') { updateSimTexts(); tlRenderKeyUI(); }
     if (name === 'info') renderInfo();
     if (name === 'search') setTimeout(() => { try { $('searchInput').focus(); } catch (e) { } }, 80);
   }
@@ -2799,7 +2803,8 @@
       '<div class="card">' +
       '<div class="card-title">⚠ 한계 · 주의</div>' +
       '<ul>' +
-      '<li>실시간 교통상황은 네이버 지도 교통 레이어로 표시되며, 신호등 잔여시간은 없습니다.</li>' +
+      '<li>실시간 교통상황은 네이버 지도 교통 레이어로 표시됩니다. 실시간 신호등(가로형 배지·남은 초)은 인증키를 저장한 기기에서만 켜지며, 현재 실시간 값이 있는 <b>울산광역시 교차로 398곳</b>에서만 전방 400m 접근 시 표시됩니다(서울·제주는 지금 값 없음).</li>' +
+      '<li>실시간 신호등은 행정안전부 한국지역정보개발원 「교통안전 신호등 실시간 정보」(공공데이터포털 15157604) 값으로, 참고용이며 실제 점등과 다를 수 있습니다. 방향(북/동/…)은 차량 진행 방위 기준으로 고른 추정값입니다.</li>' +
       '<li>코너 1층 상가명은 OpenStreetMap에 등록된 이름으로, 실제와 다르거나 누락될 수 있습니다(없으면 도로명으로 표시).</li>' +
       '<li>실시간 이동식(암행) 단속 위치는 포함되지 않습니다.</li>' +
       '<li>데이터 기준일 이후 새로 설치된 카메라는 반영되지 않을 수 있습니다.</li>' +
@@ -3752,6 +3757,252 @@
     computeRoute({ name: it.name, lat: it.lat, lng: it.lng }, null, { followNow: true });
   }
 
+  /* ---------------- 🚦 실시간 신호등 (가로형 배지 · 공공데이터포털 15157604) ----------------
+     - 인증키: 이 기기 localStorage에만 저장. 코드·정적 파일·저장소에는 키 없음.
+     - 교차로 좌표: nav/signals/index.json → 울산광역시 398곳 정적 파일(키 불필요, 하루 1회 갱신).
+     - 실시간 조회: tl_drct_info?stdgCd=…&pageNo=<정렬 인덱스>&numOfRows=1 → crsrdId 검증, 다르면 1페이지(1000행) 폴백.
+     - 같은 교차로 3초 이상 간격 폴링(쿼터 5,000/일 보호) + 로컬 1초 보간 카운트다운. */
+  const TL_KEY_STORE = 'nav_tl_key_v1';
+  const TL_API = 'https://apis.data.go.kr/B551982/rti/tl_drct_info';
+  const TL_RANGE = 400;        // 교차로 전방 표시 거리(m)
+  const TL_PASS = 30;          // 경로 진행 기준 통과 판정(m)
+  const TL_POLL_MS = 3000;     // 같은 교차로 최소 재조회 간격
+  const TL_TIMER_MS = 250;     // 로컬 보간 타이머
+  const TL_OFFLINE_MS = 12000; // 오류 시 짧은 휴식
+  const TL_DIRS = [['nt', 0], ['ne', 45], ['et', 90], ['se', 135], ['st', 180], ['sw', 225], ['wt', 270], ['nw', 315]];
+
+  function tlLoadKey() {
+    try { return String(localStorage.getItem(TL_KEY_STORE) || '').trim(); } catch (e) { return ''; }
+  }
+  function tlStoreKey(k) {
+    try { if (k) localStorage.setItem(TL_KEY_STORE, k); else localStorage.removeItem(TL_KEY_STORE); return true; }
+    catch (e) { return false; }
+  }
+  function tlMaskKey(k) {
+    k = String(k || '');
+    if (!k) return '';
+    return k.length <= 8 ? '········' : '········' + k.slice(-4);
+  }
+  function tlRenderKeyUI() {
+    const st = $('tlKeyState'), txt = $('tlKeyStateTxt'), inp = $('tlKeyInput');
+    const has = !!(S.tl && S.tl.key);
+    if (st) { st.classList.toggle('on', has); st.classList.toggle('off', !has); }
+    if (txt) txt.textContent = has ? ('키 저장됨 · ' + (S.tl.regionLabel || '실시간 신호등 켜짐')) : '키 없음 · 꺼짐';
+    if (inp) inp.placeholder = has ? ('저장됨 (' + tlMaskKey(S.tl.key) + ') · 바꾸려면 새 키 입력') : '인증키 64자리 입력';
+  }
+  function tlHideBadge() {
+    const b = $('tlBadge');
+    if (b) { b.classList.add('hidden'); b.classList.remove('st-red', 'st-yellow', 'st-green'); b.dataset.k = ''; }
+    S.tl.active = null; S.tl.data = null; S.tl.lastFetchId = '';
+  }
+  function tlSetKey(raw) {
+    const k = String(raw || '').replace(/\s+/g, '');
+    S.tl.key = k;
+    tlStoreKey(k);
+    S.tl.lastFetchAt = 0; S.tl.lastFetchId = ''; S.tl.failCount = 0; S.tl.failUntil = 0; S.tl.pageMap = null;
+    tlHideBadge();
+    tlRenderKeyUI();
+    if (k) tlEnsureLoaded();
+  }
+  function tlEnsureLoaded() {
+    const tl = S.tl;
+    if (!tl.key || tl.loaded || tl.loading) return;
+    tl.loading = true;
+    fetchWithTimeout(NAV_BASE + 'signals/index.json', {}, 6000)
+      .then((idx) => {
+        const regs = (idx && idx.regions) || [];
+        if (!regs.length) throw new Error('no_regions');
+        return Promise.all(regs.map((rg) => fetchWithTimeout(NAV_BASE + 'signals/' + rg.file, {}, 8000)
+          .then((j) => ({ stdgCd: String(rg.stdgCd || (j && j.stdgCd) || ''), name: (j && j.name) || rg.name || '', points: (j && j.points) || [] }))));
+      })
+      .then((regions) => {
+        tl.regions = regions.filter((r) => r.points && r.points.length);
+        tl.loaded = tl.regions.length > 0;
+        tl.loading = false;
+        if (!tl.loaded) return;
+        tl.regionLabel = tl.regions.map((r) => r.name + ' ' + r.points.length + '곳').join(' · ');
+        tlRenderKeyUI();
+        tlStartTimer();
+      })
+      .catch(() => { tl.loading = false; /* 조용히 비활성 — 다음 틱에 재시도 가능 */ });
+  }
+  // 교차로 전방 400m 이내 후보(가장 가까운 1곳). 경로 안내 중에는 경로 진행 거리·옆거리로, 아니면 진행 방위로 판단.
+  function tlFindAhead() {
+    if (!S.tl.loaded) return null;
+    const lat = S.pos.lat, lng = S.pos.lng;
+    const hdg = isFinite(S.pos.heading) ? S.pos.heading : 0;
+    const onRoute = !!(S.route && S.navActive);
+    let best = null;
+    for (let ri = 0; ri < S.tl.regions.length; ri++) {
+      const rg = S.tl.regions[ri];
+      const pts = rg.points;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (Math.abs(p.lat - lat) > 0.0065 || Math.abs(p.lng - lng) > 0.0065) continue; // ≈700m 사전 필터
+        const straight = hav(lat, lng, p.lat, p.lng);
+        if (straight > 900) continue;
+        let d = 0, ok = false;
+        if (onRoute) {
+          const pr = projectToLine(p.lat, p.lng, S.route.line, S.route.cum);
+          if (pr.lateral <= 45) {
+            const ahead = pr.dist - S.progress;
+            if (ahead >= -TL_PASS && ahead <= TL_RANGE + 40) { d = Math.max(0, ahead); ok = true; }
+          }
+        }
+        if (!ok) {
+          const b = bearing(lat, lng, p.lat, p.lng);
+          const off = Math.abs(shortestDelta(hdg, b));
+          if ((off <= 80 && straight <= TL_RANGE) || straight <= 45) { d = straight; ok = true; }
+        }
+        if (!ok) continue;
+        if (!best || d < best.d) best = { p: p, rg: rg, d: d };
+      }
+    }
+    return best;
+  }
+  function tlKindOf(st) {
+    const s = String(st || '').toLowerCase();
+    if (s.indexOf('stop') >= 0) return 'red';
+    if (s.indexOf('clearance') >= 0) return 'yellow';
+    if (s.indexOf('allowed') >= 0) return 'green';
+    return '';
+  }
+  // 응답 항목에서 차량 진행 방위와 가장 가까운 방향의 신호를 고른다(직진 우선, 비었으면 좌회전).
+  // RmndCs는 문서상 센티초지만 실측은 밀리초(예: 86000 = 86초).
+  function tlPickSignal(item) {
+    if (!item) return null;
+    const hdg = isFinite(S.pos.heading) ? S.pos.heading : 0;
+    const order = TL_DIRS.map((d) => ({ code: d[0], off: Math.abs(shortestDelta(hdg, d[1])) })).sort((a, b) => a.off - b.off);
+    const moves = ['Stsg', 'Ltsg'];
+    for (let oi = 0; oi < order.length; oi++) {
+      for (let mi = 0; mi < moves.length; mi++) {
+        const pre = order[oi].code + moves[mi];
+        const st = String(item[pre + 'SttsNm'] || '').trim();
+        if (!st) continue;
+        const kind = tlKindOf(st);
+        if (!kind) continue;
+        const ms = Number(String(item[pre + 'RmndCs'] || '').trim());
+        if (!isFinite(ms) || ms < 0) continue;
+        const at = Date.now();
+        return { kind: kind, status: st, dir: order[oi].code, move: moves[mi], ms: ms, at: at, expireAt: at + ms };
+      }
+    }
+    return null;
+  }
+  function tlApply(active, item) {
+    const sig = tlPickSignal(item);
+    if (!sig) { S.tl.data = null; return; }
+    S.tl.data = sig;
+  }
+  function tlParseResp(j) {
+    const root = (j && j.response) ? j.response : j;
+    const head = (root && root.header) || {};
+    const body = (root && root.body) || {};
+    let items = (body.items && body.items.item) || [];
+    if (!Array.isArray(items)) items = items ? [items] : [];
+    return { code: String(head.resultCode || ''), total: Number(body.totalCount || 0), items: items };
+  }
+  function tlFetchAll(rg, p) {
+    const url = TL_API + '?serviceKey=' + encodeURIComponent(S.tl.key) +
+      '&stdgCd=' + encodeURIComponent(rg.stdgCd) + '&pageNo=1&numOfRows=1000&type=json';
+    return fetchWithTimeout(url, {}, 15000)
+      .then((j) => {
+        const res = tlParseResp(j);
+        if (res.code !== 'K0' || !res.items.length) throw new Error('code_' + res.code);
+        const map = {};
+        let hit = null;
+        for (let i = 0; i < res.items.length; i++) {
+          const it = res.items[i];
+          if (it && it.crsrdId != null) map[String(it.crsrdId)] = i + 1;
+          if (it && String(it.crsrdId) === String(p.id)) hit = it;
+        }
+        S.tl.pageMap = map;
+        if (hit && S.tl.active && S.tl.active.p.id === p.id) tlApply(S.tl.active, hit);
+      });
+  }
+  function tlFetchOne(active) {
+    const tl = S.tl;
+    if (!tl.key || tl.fetchBusy || !active) return;
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    if (now < tl.failUntil) return;
+    tl.fetchBusy = true;
+    tl.lastFetchAt = now;
+    tl.lastFetchId = active.p.id;
+    const p = active.p, rg = active.rg;
+    const page = (tl.pageMap && tl.pageMap[p.id]) || p.page || 1;
+    const url = TL_API + '?serviceKey=' + encodeURIComponent(tl.key) +
+      '&stdgCd=' + encodeURIComponent(rg.stdgCd) + '&pageNo=' + page + '&numOfRows=1&type=json';
+    fetchWithTimeout(url, {}, 8000)
+      .then((j) => {
+        const res = tlParseResp(j);
+        if (res.code !== 'K0' || !res.items.length) throw new Error('code_' + res.code);
+        const it = res.items[0];
+        if (String(it.crsrdId) === String(p.id)) {
+          tl.failCount = 0; tl.failUntil = 0;
+          if (S.tl.active && S.tl.active.p.id === p.id) tlApply(active, it);
+          return;
+        }
+        // 정렬 순서가 바뀐 경우: 전체 1페이지(numOfRows=1000)로 폴백 후 페이지 맵 재구성
+        return tlFetchAll(rg, p);
+      })
+      .catch(() => { tl.failCount = (tl.failCount || 0) + 1; tl.failUntil = Date.now() + Math.min(30000, TL_OFFLINE_MS * tl.failCount); })
+      .then(() => { tl.fetchBusy = false; }, () => { tl.fetchBusy = false; });
+  }
+  function tlRenderBadge(now) {
+    const b = $('tlBadge');
+    if (!b) return;
+    const d = S.tl.data, a = S.tl.active;
+    if (!d || !a) { if (!b.classList.contains('hidden')) b.classList.add('hidden'); return; }
+    const sec = Math.max(0, Math.ceil((d.expireAt - now) / 1000));
+    const key = d.kind + '|' + sec + '|' + a.p.name;
+    if (b.dataset.k !== key) {
+      b.dataset.k = key;
+      b.classList.remove('st-red', 'st-yellow', 'st-green');
+      b.classList.add('st-' + d.kind);
+      const se = $('tlSec'), nm = $('tlName');
+      if (se && se.textContent !== String(sec)) se.textContent = String(sec);
+      if (nm && nm.textContent !== a.p.name) nm.textContent = a.p.name;
+    }
+    if (b.classList.contains('hidden')) b.classList.remove('hidden');
+  }
+  function tlTick() {
+    const tl = S.tl;
+    if (!tl.key) { if (tl.active || tl.data) tlHideBadge(); return; }
+    if (!tl.loaded) { tlEnsureLoaded(); return; }
+    const cand = tlFindAhead();
+    if (!cand) { if (tl.active || tl.data) tlHideBadge(); return; }
+    const switched = !tl.active || tl.active.p.id !== cand.p.id;
+    tl.active = cand;
+    if (switched) { tl.data = null; tl.lastFetchId = ''; }
+    const now = Date.now();
+    if (!tl.fetchBusy && now - tl.lastFetchAt >= TL_POLL_MS) tlFetchOne(tl.active);
+    tlRenderBadge(now);
+  }
+  function tlStartTimer() {
+    if (S.tl.timer) return;
+    S.tl.timer = setInterval(tlTick, TL_TIMER_MS);
+  }
+  function tlInit() {
+    // URL ?tlkey= 는 1회 저장 후 주소에서 제거(히스토리·스크린샷에 키가 남지 않게)
+    let urlKey = '';
+    try {
+      const p = new URLSearchParams(location.search);
+      urlKey = String(p.get('tlkey') || '').trim();
+      if (urlKey) {
+        p.delete('tlkey');
+        const qs = p.toString();
+        const clean = location.pathname + (qs ? '?' + qs : '') + location.hash;
+        try { history.replaceState(null, '', clean); } catch (e) { /* noop */ }
+      }
+    } catch (e) { urlKey = ''; }
+    let stored = tlLoadKey();
+    if (urlKey) { stored = urlKey; tlStoreKey(urlKey); }
+    S.tl.key = stored;
+    tlRenderKeyUI();
+    if (stored) tlEnsureLoaded();
+  }
+
   /* ---------------- 이벤트 연결 ---------------- */
   function bindUI() {
     document.addEventListener('pointerdown', unlockAudio);
@@ -3832,6 +4083,18 @@
     $('setTraffic').addEventListener('click', toggleTraffic);
     $('setCam').addEventListener('click', toggleCam);
 
+    // 🚦 실시간 신호등 인증키 입력칸(이 기기 localStorage에만 저장)
+    $('tlKeySave').addEventListener('click', () => {
+      const v = String($('tlKeyInput').value || '').trim();
+      if (!v) { toast('인증키를 입력하세요'); try { $('tlKeyInput').focus(); } catch (e) { /* noop */ } return; }
+      if (v.replace(/\s+/g, '').length < 16) { toast('인증키가 너무 짧습니다 — 64자리 인증키를 붙여넣으세요'); return; }
+      tlSetKey(v);
+      $('tlKeyInput').value = '';
+      toast('실시간 신호등 인증키를 저장했습니다', 1800);
+    });
+    $('tlKeyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('tlKeySave').click(); } });
+    $('tlKeyClear').addEventListener('click', () => { tlSetKey(''); toast('실시간 신호등 키를 삭제했습니다', 1800); });
+
     $('btnFollow').addEventListener('click', recenterNow);
     $('btnMyLoc').addEventListener('click', recenterNow);
     $('btnZoomIn').addEventListener('click', () => { if (S.map && !S.mapFailed) S.map.setZoom(clamp(S.map.getZoom() + 1, 6, 20), false); });
@@ -3886,6 +4149,7 @@
     initKakao();
     bindUI();
     initRemote();
+    tlInit();
     updateHudSpeed(null);
     updateBottomBar();
     updateStatusLine();

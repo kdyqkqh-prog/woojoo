@@ -290,9 +290,11 @@ body.sb-collapsed .sidebar { display: none; }
 .cam-warn.section .cam-warn-ic { display: none; }
 .cam-warn.section .cam-warn-kind { display: block; }
 .cam-warn-lim {
-  display: block; font-size: 40px; font-weight: 800; line-height: 1; letter-spacing: -1.5px;
+  display: block; font-size: 47px; font-weight: 800; line-height: 1; letter-spacing: -1.8px;
   color: #0b0b0b; font-variant-numeric: tabular-nums;
 }
+/* 100·110 등 3자리 제한속도는 원 테두리에 닿지 않게 살짝 작게 자동 맞춤 */
+.cam-warn-lim.three { font-size: 39px; letter-spacing: -2.2px; }
 .cam-warn-plate {
   position: relative; z-index: 1; margin-top: -15px; min-width: 88px;
   display: flex; flex-direction: column; align-items: stretch;
@@ -327,6 +329,61 @@ body.sb-collapsed .sidebar { display: none; }
   box-shadow: 0 0 0 2.5px #fff, 0 0 22px 4px rgba(255, 45, 32, .8), 0 4px 14px rgba(0, 0, 0, .5);
 }
 .cam-warn.over .cam-warn-dist { box-shadow: 0 0 16px 2px rgba(255, 45, 32, .7), 0 3px 10px rgba(0, 0, 0, .45); }
+
+/* ---------- 🚦 실시간 신호등 가로형 배지 (우측 상단 · 교차로 전방 400m) ---------- */
+/* 가로형 검은 하우징(#141922 원통) 안에 3구 원형 램프(빨·노·초) 가로 나열,
+   켜진 램프만 선명하게 발광(glow)하고 나머지는 어둡게 · 오른쪽에 큰 남은 초 + 작은 교차로명 */
+.tl-badge {
+  position: fixed; top: 14px; right: 14px; z-index: 485;
+  display: flex; align-items: center; gap: 12px;
+  box-sizing: border-box; padding: 9px 18px 9px 11px; border-radius: 999px;
+  background: #141922;
+  border: 1px solid rgba(255, 255, 255, .14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .07), 0 0 0 2px rgba(0, 0, 0, .55);
+  color: #fff; pointer-events: none; white-space: nowrap;
+}
+.tl-badge.hidden { display: none; }
+.tl-lamps { display: flex; align-items: center; gap: 8px; }
+.tl-lamp {
+  width: 30px; height: 30px; border-radius: 50%;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, .85), inset 0 -1px 2px rgba(255, 255, 255, .05);
+  transition: background .2s ease, box-shadow .2s ease;
+}
+.tl-lamp-red { background: #3a1e1b; }
+.tl-lamp-yel { background: #3a3318; }
+.tl-lamp-grn { background: #163322; }
+.tl-badge.st-red .tl-lamp-red {
+  background: radial-gradient(circle at 34% 30%, #ffb3ad, #ff3b2f 52%, #c2140b);
+  box-shadow: 0 0 18px 4px rgba(255, 45, 32, .78), 0 0 34px 10px rgba(255, 45, 32, .32), inset 0 -2px 4px rgba(120, 0, 0, .5);
+}
+.tl-badge.st-yellow .tl-lamp-yel {
+  background: radial-gradient(circle at 34% 30%, #fff6b8, #ffd60a 52%, #c68f00);
+  box-shadow: 0 0 18px 4px rgba(255, 214, 10, .72), 0 0 34px 10px rgba(255, 190, 0, .3), inset 0 -2px 4px rgba(120, 85, 0, .5);
+}
+.tl-badge.st-green .tl-lamp-grn {
+  background: radial-gradient(circle at 34% 30%, #b9ffcf, #22e06a 52%, #0c9a43);
+  box-shadow: 0 0 18px 4px rgba(34, 224, 106, .72), 0 0 34px 10px rgba(20, 200, 90, .3), inset 0 -2px 4px rgba(0, 90, 40, .5);
+}
+.tl-meta { display: flex; flex-direction: column; align-items: flex-start; line-height: 1; min-width: 0; }
+.tl-secrow { display: flex; align-items: baseline; gap: 3px; }
+.tl-sec {
+  font-size: 42px; font-weight: 700; line-height: 1; letter-spacing: -1.2px;
+  font-variant-numeric: tabular-nums; color: #fff;
+}
+.tl-unit { font-size: 16px; font-weight: 600; color: #98a4b6; }
+.tl-badge.st-red .tl-sec { color: #ff6b61; text-shadow: 0 0 14px rgba(255, 69, 58, .55); }
+.tl-badge.st-yellow .tl-sec { color: #ffd60a; text-shadow: 0 0 14px rgba(255, 214, 10, .5); }
+.tl-badge.st-green .tl-sec { color: #4ef08a; text-shadow: 0 0 14px rgba(34, 224, 106, .5); }
+.tl-name {
+  margin-top: 3px; max-width: 140px; font-size: 12px; font-weight: 600; color: #aab5c6;
+  letter-spacing: -.2px; overflow: hidden; text-overflow: ellipsis;
+}
+
+/* 설정 드로어 · 실시간 신호등 인증키 카드 */
+.tl-keyrow { margin-top: 10px; margin-bottom: 6px; }
+.tl-keyfoot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tl-keyclear { height: 38px; padding: 0 12px; font-size: 14px; flex: none; border-radius: 10px; }
+.tl-keyhint { margin-top: 8px; font-size: 13px; }
 
 /* ---------- 속도 초과 전체 화면 빨간 테두리 ---------- */
 #overspeedEdge {
@@ -642,7 +699,14 @@ body.sb-collapsed .sidebar { display: none; }
   .cam-warn-circle { width: 74px; height: 74px; border-width: 7px; }
   .cam-warn-ic { width: 18px; top: 4px; }
   .cam-warn-kind { font-size: 13px; top: 6px; }
-  .cam-warn-lim { font-size: 30px; letter-spacing: -1px; }
+  .cam-warn-lim { font-size: 36px; letter-spacing: -1.4px; }
+  .cam-warn-lim.three { font-size: 30px; letter-spacing: -1.8px; }
+  .tl-badge { top: auto; bottom: 104px; right: 6px; padding: 7px 13px 7px 9px; gap: 9px; }
+  .tl-lamps { gap: 6px; }
+  .tl-lamp { width: 24px; height: 24px; }
+  .tl-sec { font-size: 34px; }
+  .tl-unit { font-size: 13px; }
+  .tl-name { font-size: 10px; max-width: 96px; }
   .cam-warn-plate { margin-top: -11px; min-width: 68px; }
   .cam-warn-dist { font-size: 16px; padding: 3px 8px; border-radius: 8px; }
   .cam-warn-side { left: calc(100% + 6px); width: 86px; padding: 6px 9px 7px; border-radius: 11px; }
