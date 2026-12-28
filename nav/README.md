@@ -17,7 +17,7 @@
 - 목적지 검색 자동완성: **카카오 Places `keywordSearch`**(내 위치 기준 정확도순, 180ms 디바운스) 최우선,
   0건/실패/미로드 시에만 기존 Photon/Nominatim 폴백. 결과에 장소명 + 도로명/지번주소 + 거리 표시.
   카카오 SDK: `https://dapi.kakao.com/v2/maps/sdk.js?appkey=…&libraries=services&autoload=false` (JavaScript 키, 도메인 `https://kdyqkqh-prog.github.io`)
-- UI 폰트: Pretendard Variable(CDN) · 굵기는 500/600 중심(턴 거리 숫자·단속 배너 거리·도착시각 등 핵심 숫자는 700).
+- UI 폰트: IBM Plex Sans KR(Google Fonts CDN, 400/500/600/700) · 굵기는 500/600 중심(턴 거리 숫자·단속 배너 거리·도착시각 등 핵심 숫자는 700 — IBM Plex Sans KR 최대 굵기가 700이라 800은 쓰지 않음).
 - 경로선: 흰 외곽선 18px + 네비 블루 본선 14px(지나간 구간은 차콜 14px). 앞으로 갈 파란선 위에 진행 방향 흰색 화살촉(화면 66px 간격: 줌 18·위도 35.3에서 약 32m, 최대 40개)을 경로 방향에 맞춰 회전 배치.
 - 차선 안내: OSRM `steps[].intersections[].lanes`가 회전 지점 교차로에 실제로 있을 때만 턴 카드 아래 다크 알약으로 표시(`valid:true` 흰색 / `valid:false` 반투명 회색). 데이터가 없으면 완전 숨김.
 - 좌상단 HUD: 턴 카드 + 단속카메라 배너가 같은 폭(400px)으로 세로 스택, 속도 초과 라벨은 화면 중앙 상단.
