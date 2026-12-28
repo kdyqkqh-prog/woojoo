@@ -9,10 +9,16 @@
   - 인증 실패 시 `window.navermap_authFailure` 콜백이 상태바·화면 오류 카드로 안내 (흰 화면 방지)
   - 클로즈업 주행 줌: 네이버 지도 줌 18(≤60km/h) ~ 17(고속), 내 차는 화면 하단 67.5% 위치
 - 교차로 카운트 안내: OSRM `steps=true` 의 `intersections` 로 "앞에 N개 지나 M번째 길에서 우회전" 을 계산.
-- 코너 1층 상가명: 각 회전 지점 반경 45m의 OpenStreetMap 상가·카페·편의점·약국·은행 등을
-  Overpass API(대체 maps.mail.ru) → Photon 역지오코딩 순으로 조회해 턴 카드 부제·음성에
-  "스타벅스 앞 우회전" / "컴포즈커피 코너 좌회전" 처럼 표시. 없거나 실패하면 도로명으로 표시.
+- 코너 1층 상가명: 각 회전 지점 반경 45m의 1층 상가를 **카카오 Places `categorySearch`**
+  (CS2 편의점·CE7 카페·FD6 음식점·PM9 약국·BK9 은행·HP8 병원·MT1 대형마트, 거리순)로 먼저 조회하고,
+  실패/0건일 때만 OpenStreetMap Overpass API(대체 maps.mail.ru) → Photon 역지오코딩 순으로 폴백해
+  턴 카드 부제·음성에 "스타벅스 앞 우회전" / "컴포즈커피 코너 좌회전" 처럼 표시. 없거나 실패하면 도로명으로 표시.
   (조회 실패는 조용히 무시, 세션 메모리 캐시)
+- 목적지 검색 자동완성: **카카오 Places `keywordSearch`**(내 위치 기준 정확도순, 180ms 디바운스) 최우선,
+  0건/실패/미로드 시에만 기존 Photon/Nominatim 폴백. 결과에 장소명 + 도로명/지번주소 + 거리 표시.
+  카카오 SDK: `https://dapi.kakao.com/v2/maps/sdk.js?appkey=…&libraries=services&autoload=false` (JavaScript 키, 도메인 `https://kdyqkqh-prog.github.io`)
+- UI 폰트: Pretendard Variable(CDN) · 굵기는 400/500 중심(핵심 숫자만 600).
+- 좌상단 HUD: 턴 카드 + 단속카메라 배너가 같은 폭으로 세로 스택, 속도 초과 라벨은 화면 중앙 상단.
 - 전국 무인단속 카메라: 공공데이터포털 「전국무인교통단속카메라표준데이터」 + OpenStreetMap 보충.
 - 아이폰 단축어: `?q=목적지명` / `?lat=위도&lng=경도&name=표시명` / 앱 내 "단축어" 패널에 템플릿·3단계 안내.
 - 시뮬레이션·과속 테스트 모드: 설정 패널에서 시작. 제한속도 초과 시 전체 화면 빨간 테두리.
