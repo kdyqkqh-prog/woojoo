@@ -310,18 +310,18 @@
   }
 
   function onMapZoomChanged() {
-    if (S.autoView) return;
-    clearTimeout(S.zoomTimer);
-    S.zoomTimer = setTimeout(() => {
-      if (!S.map || S.mapFailed) return;
-      if (S.route && S.navActive) {
-        const base = drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed);
-        const z = S.map.getZoom();
-        // 사용자가 확대·축소만 한 경우에도 추종은 유지 (해제는 드래그할 때만)
-        S.userZoom = (z !== base) ? clamp(z, 6, 20) : null;
-        updateRecenter();
-      }
-    }, 320);
+    if (S.autoView) return; // 프로그램(updateBy/setZoom)에 의한 줌 변경은 무시
+    if (!S.map || S.mapFailed) return;
+    if (S.route && S.navActive) {
+      const base = drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed);
+      const z = S.map.getZoom();
+      // 사용자가 확대·축소만 한 경우에도 추종은 유지 (해제는 드래그할 때만).
+      // 다음 위치 갱신(150ms~1s)이 곧바로 기본 줌으로 되돌리지 않도록 즉시 반영한다.
+      S.userZoom = (z !== base) ? clamp(z, 6, 20) : null;
+      updateRecenter();
+      const fa = followAnim;
+      if (fa.active && fa.to) fa.zoom = followZoomFor(S.sim.on ? S.sim.speed : S.pos.speed);
+    }
   }
 
   // 네이버 지도 뷰를 즉시(애니메이션 없이) 이동·줌
