@@ -65,7 +65,7 @@
     dragJustEnded: 0,
     route: null, progress: 0, navActive: false, destination: null,
     voiceOn: true, camShow: true,
-    audioCtx: null, audioUnlocked: false, clipPool: null, curClip: null,
+    audioCtx: null, audioUnlocked: false, audioEl: null, curClip: null,
     lastAudioErr: '', autoBlockToastShown: false, autoBlockBound: false, ttsBroken: false,
     voice: { prio: 0, until: 0, speaking: false, lastOver: 0, curName: '', seq: 0, startGuardUntil: 0, lastSpokenAt: 0 },
     parkSeq: 0, parkItems: [],
@@ -853,19 +853,24 @@
   const OVERSPEED_COOLDOWN_MS = 7000; // 같은 overspeed 연속 스팸 방지 쿨타임
   const MINOR_GAP_MS = 3000; // P4(자잘한 완만한 커브)는 직전 안내 후 이 시간 이상 조용할 때만
 
-  function preloadClips() {
-    try {
-      if (!S.clipPool) S.clipPool = {};
-      for (let i = 0; i < CLIP_NAMES.length; i++) {
-        const n = CLIP_NAMES[i];
-        if (S.clipPool[n]) continue;
-        const a = new Audio('./audio/' + n + '.mp3');
-        a.preload = 'auto';
-        try { a.load(); } catch (e) { /* noop */ }
-        S.clipPool[n] = a;
-      }
-    } catch (e) { /* noop */ }
+  // v35: 단일 공용 Audio 엘리먼트(S.audioEl) 하나만 쓴다 — 13개 클립을 풀로 미리 만들지 않는다.
+  // (v32 는 13개 <audio> 를 만들고 unlockAudio 에서 전부 volume=0 play() 했다가 테슬라에서 전부 겹쳐 재생됐다)
+  function clipUrl(name) {
+    const s = String(name);
+    return s.indexOf('eta/') === 0 ? './audio/eta/' + s.slice(4) + '.mp3' : './audio/' + s + '.mp3';
   }
+  function audioEl() {
+    if (!S.audioEl) {
+      try {
+        const a = new Audio();
+        a.preload = 'auto';
+        try { a.setAttribute('playsinline', ''); } catch (e) { /* noop */ }
+        S.audioEl = a;
+      } catch (e) { recordAudioErr(e); return null; }
+    }
+    return S.audioEl;
+  }
+  function preloadClips() { audioEl(); }
 
   // ko 음성(TTS) 사용 가능 여부 — 테슬라 리눅스 크로미움처럼 ko 음성이 0개면 즉시 false → MP3 폴백
   function ttsKoAvailable() {
@@ -903,37 +908,22 @@
     }
   }
 
+  // v35: 오디오 언락은 AudioContext 무음 1샘플 버퍼 1회 재생만 — MP3 파일 play() 는 절대 호출하지 않는다!
   function unlockAudio() {
     if (S.audioUnlocked) return;
     S.audioUnlocked = true;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC && !S.audioCtx) S.audioCtx = new AC();
-      if (S.audioCtx && S.audioCtx.state === 'suspended') { const r = S.audioCtx.resume(); if (r && r.catch) r.catch(() => { }); }
-    } catch (e) { recordAudioErr(e); }
-    // iOS Safari · 테슬라 자동재생 정책: 첫 사용자 탭에서 내장 MP3 클립 요소들을 volume=0 으로 한 번씩
-    // play() → pause() → currentTime=0 한 뒤 반드시 volume=1 로 복원해 잠금을 풀어 둔다
-    try {
-      preloadClips();
-      for (let i = 0; i < CLIP_NAMES.length; i++) {
-        const a = S.clipPool && S.clipPool[CLIP_NAMES[i]];
-        if (!a || a === S.curClip) continue;
-        try {
-          a.volume = 0;
-          const p = a.play();
-          const reset = () => {
-            try { if (S.curClip !== a) { a.pause(); a.currentTime = 0; } } catch (e) { /* noop */ }
-            try { a.volume = 1; } catch (e) { /* noop */ }
-          };
-          if (p && typeof p.then === 'function') {
-            p.then(reset).catch((err) => {
-              try { if (S.curClip !== a) { a.pause(); a.currentTime = 0; } } catch (e) { /* noop */ }
-              try { a.volume = 1; } catch (e) { /* noop */ }
-              if (err && err.name === 'NotAllowedError') recordAudioErr(err);
-            });
-          } else reset();
-        } catch (e) { try { a.volume = 1; } catch (e2) { /* noop */ } recordAudioErr(e); }
-      }
+      if (!S.audioCtx) return;
+      if (S.audioCtx.state === 'suspended') { const r = S.audioCtx.resume(); if (r && r.catch) r.catch(() => { }); }
+      try {
+        const buf = S.audioCtx.createBuffer(1, 1, 22050);
+        const src = S.audioCtx.createBufferSource();
+        src.buffer = buf;
+        src.connect(S.audioCtx.destination);
+        src.start(0);
+      } catch (e2) { /* noop */ }
     } catch (e) { recordAudioErr(e); }
   }
 
@@ -953,7 +943,9 @@
     S.voice.seq++;
     S.voice.prio = 0; S.voice.until = 0; S.voice.speaking = false; S.voice.curName = ''; S.voice.startGuardUntil = 0;
     try {
-      if (S.curClip) { S.curClip.onended = null; S.curClip.pause(); S.curClip.currentTime = 0; S.curClip = null; }
+      const a = S.audioEl;
+      if (a) { a.onended = null; a.onerror = null; a.onplaying = null; a.onpause = null; a.pause(); a.currentTime = 0; }
+      S.curClip = null;
     } catch (e) { /* noop */ }
     if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* noop */ } }
   }
@@ -967,43 +959,47 @@
     const o = (typeof opts === 'number') ? { prio: opts } : (opts || {});
     if (!S.voiceOn && !o.force) return false;
     try {
-      preloadClips();
-      const a = S.clipPool && S.clipPool[name];
+      const a = audioEl();
       if (!a) return false;
       const prio = o.prio || CLIP_PRIO[name] || 3;
       const v = S.voice, now = performance.now();
       // 같은 overspeed 연속 스팸 방지 (7초 쿨타임)
       if (name === 'overspeed' && !o.force && now - v.lastOver < OVERSPEED_COOLDOWN_MS) return false;
       // 현재 재생 중인 안내보다 우선순위가 높을 때만 중단 · 같거나 낮으면 무시
-      if (!o.force && voiceBusy() && v.prio && v.prio <= prio) return false;
-      // 기존 안내 중단 (새 우선순위가 더 높을 때만 여기까지 온다)
-      v.seq++;
-      const my = v.seq;
-      try { if (S.curClip && S.curClip !== a) { S.curClip.onended = null; S.curClip.pause(); S.curClip.currentTime = 0; } } catch (e) { /* noop */ }
+      // (o.internal: ETA 조각 체인이 자기 자신을 이어 재생할 때만 사용 · o.seq: 체인 seq 유지)
+      if (!o.force && !o.internal && voiceBusy() && v.prio && v.prio <= prio) return false;
+      const my = (o.seq != null) ? o.seq : (++v.seq);
+      // 단일 공용 엘리먼트: 이전 재생을 반드시 멈추고 리스너 제거 후 새 클립 재생 → 두 MP3가 동시에 재생될 수 없다
+      try {
+        a.onended = null; a.onerror = null; a.onplaying = null; a.onpause = null;
+        a.pause();
+        a.currentTime = 0;
+      } catch (e) { /* noop */ }
       if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* noop */ } }
-      try { a.onended = null; a.pause(); a.currentTime = 0; } catch (e) { /* noop */ }
       a.muted = false; a.volume = 1;
+      a.src = clipUrl(name);
+      try { a.load(); } catch (e) { /* noop */ }
       S.curClip = a;
       v.prio = prio; v.speaking = false; v.curName = name; v.lastSpokenAt = now;
       if (name === 'overspeed') v.lastOver = now;
       let dur = 0;
       try { if (isFinite(a.duration) && a.duration > 0) dur = a.duration * 1000; } catch (e) { /* noop */ }
       v.until = now + (dur > 0 ? dur + 250 : 3000);
-      let failReported = false;
       // 재생 실패(자동재생 차단 NotAllowedError 등)를 삼키지 않고 S.lastAudioErr 에 기록
       const fail = (err) => {
+        if (v.seq !== my) return; // 이미 다음 안내로 교체됨 — 중단(AbortError)은 무시
         recordAudioErr(err);
         if (err && err.name === 'NotAllowedError') notifyAudioBlocked();
-        if (v.seq === my && S.curClip === a) { S.curClip = null; v.prio = 0; v.until = 0; v.curName = ''; }
-        if (!failReported && typeof o.onError === 'function') { failReported = true; try { o.onError(err); } catch (e) { /* noop */ } }
+        if (S.curClip === a) { S.curClip = null; v.prio = 0; v.until = 0; v.curName = ''; }
+        if (typeof o.onError === 'function') { try { o.onError(err); } catch (e) { /* noop */ } }
       };
       a.onended = () => {
         if (v.seq === my && S.curClip === a) { S.curClip = null; v.prio = 0; v.until = 0; v.curName = ''; }
-        if (typeof o.onEnd === 'function') { try { o.onEnd(); } catch (e) { /* noop */ } }
+        if (v.seq === my && typeof o.onEnd === 'function') { try { o.onEnd(); } catch (e) { /* noop */ } }
       };
       const p = a.play();
       if (p && typeof p.then === 'function') {
-        p.then(() => { if (typeof o.onStart === 'function') { try { o.onStart(); } catch (e) { /* noop */ } } }).catch(fail);
+        p.then(() => { if (v.seq === my && typeof o.onStart === 'function') { try { o.onStart(); } catch (e) { /* noop */ } } }).catch(fail);
       } else if (typeof o.onStart === 'function') { try { o.onStart(); } catch (e) { /* noop */ } }
       return true;
     } catch (e) { recordAudioErr(e); return false; }
@@ -1079,24 +1075,63 @@
     }
   }
 
-  // 출발 안내: 내장 MP3 start.mp3("경로를 안내합니다.") — speechSynthesis 는 테슬라에서 소리가 안 나와 사용하지 않음
-  // 이 멘트는 끝까지 재생(P1 단속·과속 경고만 끊을 수 있음). 재생 중 겹치는 첫 회전 안내는 생략.
-  // 멘트가 끝나거나(onended) 예상 길이(+여유)가 지나면 startGuardUntil 해제.
+  // 출발 안내(v35): "목적지까지 N분 소요됩니다." — 100% 내장 MP3 조각 조합 (speechSynthesis·start.mp3 미사용)
+  // ./audio/eta/prefix.mp3 → m_N(또는 h_H[+m_M]) → suffix.mp3 를 단일 Audio 엘리먼트로 onended 체인 순차 재생.
+  // 이 멘트는 끝까지 재생(P1 단속·과속 경고만 끊을 수 있음). 재생 중 겹치는 첫 회전 안내는 생략(startGuardUntil).
+  function etaClipParts(minutes) {
+    const m = Math.max(1, Math.round(minutes));
+    const parts = ['eta/prefix'];
+    if (m < 60) parts.push('eta/m_' + m);
+    else {
+      const h = Math.min(6, Math.floor(m / 60)), mm = m % 60;
+      parts.push('eta/h_' + h);
+      if (mm > 0) parts.push('eta/m_' + mm);
+    }
+    parts.push('eta/suffix');
+    return parts;
+  }
+
   function announceStartVoice(route) {
     const v = S.voice;
-    const ok = playClip('start', { prio: 3 });
-    if (!ok) { v.startGuardUntil = 0; return false; }
-    let dur = 0;
-    try { const a = S.clipPool && S.clipPool.start; if (a && isFinite(a.duration) && a.duration > 0) dur = a.duration * 1000; } catch (e) { /* noop */ }
-    v.startGuardUntil = performance.now() + (dur > 0 ? dur + 500 : 2600);
-    try {
-      const a = S.clipPool && S.clipPool.start;
-      if (a && a === S.curClip) {
-        const prev = a.onended;
-        a.onended = () => { if (prev) prev(); v.startGuardUntil = 0; };
-      }
-    } catch (e) { /* noop */ }
-    return ok;
+    if (!S.voiceOn) { v.startGuardUntil = 0; return false; }
+    const secs = route && isFinite(route.duration) ? Number(route.duration) : 0;
+    const parts = etaClipParts(secs > 0 ? secs / 60 : 1);
+    const now = performance.now();
+    // 지금 재생 중인 안내보다 우선순위가 높을 때(P1 과속·단속 등)만 끊고 재생, 아니면 양보
+    if (voiceBusy() && v.prio && v.prio <= 3) { v.startGuardUntil = 0; return false; }
+    v.seq++;
+    const my = v.seq;
+    v.prio = 3;
+    v.until = now + 8000;
+    v.startGuardUntil = now + 6000;
+    const finish = () => {
+      if (v.seq !== my) return;
+      v.startGuardUntil = 0; v.prio = 0; v.until = 0; v.curName = '';
+    };
+    const step = (i) => {
+      if (v.seq !== my) return; // 다른 안내(P1 등)나 정지로 중단됨
+      if (i >= parts.length) { finish(); return; }
+      const last = i === parts.length - 1;
+      const ok = playClip(parts[i], {
+        prio: 3, internal: true, seq: my,
+        onStart: () => {
+          if (v.seq !== my) return;
+          let d = 0;
+          try { const a = S.audioEl; if (a && isFinite(a.duration) && a.duration > 0) d = a.duration * 1000; } catch (e) { /* noop */ }
+          const t = performance.now();
+          if (t + (d > 0 ? d + 400 : 2600) > v.until) v.until = t + (d > 0 ? d + 400 : 2600);
+          if (!last) v.startGuardUntil = Math.max(v.startGuardUntil, t + (d > 0 ? d + 1200 : 2400));
+        },
+        onEnd: () => {
+          if (v.seq !== my) return;
+          if (last) finish(); else step(i + 1);
+        },
+        onError: () => { finish(); }
+      });
+      if (!ok) finish();
+    };
+    step(0);
+    return true;
   }
 
   function beep(count, freq, dur) {
