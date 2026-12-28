@@ -3192,7 +3192,6 @@
       if (e.key === 'Enter') { e.preventDefault(); clearTimeout(S.ss.timer); ssRun(inp.value); }
     });
     if (btn) btn.addEventListener('click', () => { clearTimeout(S.ss.timer); ssRun(inp.value); try { inp.focus(); } catch (e) { /* noop */ } });
-    document.querySelectorAll('.ss-chip').forEach((b) => b.addEventListener('click', () => { unlockAudio(); startFav(b.dataset.fav); }));
   }
 
   /* ---------------- 즐겨찾기 ---------------- */

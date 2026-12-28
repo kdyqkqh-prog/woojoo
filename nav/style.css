@@ -469,12 +469,6 @@ body.sb-collapsed .sidebar { display: none; }
 .ss-result span { display: block; font-size: 13px; color: #9aa7ba; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ss-result:hover, .ss-result:active, .ss-result:focus { background: rgba(255, 255, 255, .1); outline: none; }
 .ss-hint { padding: 10px 12px; font-size: 15px; color: #9aa7ba; }
-.ss-quick { display: flex; gap: 8px; margin-top: 10px; }
-.ss-chip {
-  flex: 1; height: 52px; border-radius: 14px; border: none; background: rgba(255, 255, 255, .09);
-  color: #fff; font-size: 19px; font-weight: 600;
-}
-.ss-chip:active { background: rgba(255, 255, 255, .16); }
 
 /* ---------- 드로어 ---------- */
 .mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); z-index: 700; }
@@ -661,7 +655,6 @@ body.sb-collapsed .sidebar { display: none; }
   .ss-btn { height: 42px; padding: 0 14px; font-size: 15px; }
   .ss-results { max-height: 240px; }
   .ss-result b { font-size: 16px; }
-  .ss-chip { height: 44px; font-size: 16px; }
   .fav-panel { left: calc(var(--sb-w) + 4px); width: calc(100vw - var(--sb-w) - 8px); padding: 10px; border-radius: 18px; }
   .fp-title { font-size: 20px; }
   .fp-close { width: 44px; height: 44px; font-size: 20px; }
