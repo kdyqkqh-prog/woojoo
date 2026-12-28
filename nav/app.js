@@ -1567,11 +1567,9 @@
       edge.classList.add('on');
       lab.classList.remove('hidden');
       $('overspeedLabelTxt').textContent = '제한 ' + lim + 'km/h' + (speed != null ? ' · 현재 ' + Math.round(speed) + 'km/h' : '');
-      $('barSpeed').classList.add('over');
     } else {
       edge.classList.remove('on');
       lab.classList.add('hidden');
-      $('barSpeed').classList.remove('over');
     }
   }
 
@@ -1646,16 +1644,8 @@
     return d.name || '목적지';
   }
 
-  function updateHudSpeed(speedKmh) {
-    const el = $('barSpeed');
-    if (!el) return;
-    if (speedKmh == null || isNaN(speedKmh)) {
-      el.textContent = '-- km/h';
-      el.classList.remove('over');
-    } else {
-      el.textContent = Math.round(speedKmh) + ' km/h';
-    }
-  }
+  // 하단 상태바 현재 속도 표시는 제거됨(테슬라 계기판과 중복) — 호출부 호환용 빈 함수
+  function updateHudSpeed() { /* no-op */ }
 
   function updateBottomBar() {
     if (!$('bottomBar')) return;

@@ -239,7 +239,7 @@ body.sb-collapsed .sidebar { display: none; }
 .bb-arrive { display: flex; align-items: baseline; gap: 5px; }
 .bb-arrive b { font-size: 28px; font-weight: 700; color: #fff; letter-spacing: -.5px; }
 .bb-arrive small { font-size: 14px; font-weight: 500; color: #9daabd; }
-.bb-speed.over { color: #ff5347; text-shadow: 0 0 12px rgba(255, 45, 32, .65); }
+.bb-speed.over { color: #ff5347; text-shadow: 0 0 12px rgba(255, 45, 32, .65); } /* 하단 현재 속도 표시는 제거됨(호환용) */
 .bb-spacer { flex: 1; }
 .bb-dest { font-size: 21px; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
 
