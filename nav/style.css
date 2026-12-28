@@ -207,8 +207,8 @@ body.sb-collapsed .sidebar { display: none; }
 .cam-warn {
   position: relative; width: 100%; display: flex; align-items: center; gap: 14px;
   padding: 8px 20px 8px 10px; border-radius: 22px;
-  background: var(--amber); color: #1a1300;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .38), inset 0 0 0 2px rgba(0, 0, 0, .14);
+  background: #ffffff; color: #111827;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .3), inset 0 0 0 1px rgba(15, 23, 42, .12);
 }
 .cam-warn-badge {
   flex: none; width: 82px; height: 82px; border-radius: 50%; background: #fff;
@@ -217,8 +217,8 @@ body.sb-collapsed .sidebar { display: none; }
   box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
 }
 .cam-warn-txt { display: flex; flex-direction: column; line-height: 1.04; }
-.cam-warn-dist { font-size: 48px; font-weight: 700; letter-spacing: -1.5px; color: #17120a; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cam-warn-title { font-size: 23px; font-weight: 600; color: #1b1508; margin-top: 3px; white-space: nowrap; }
+.cam-warn-dist { font-size: 48px; font-weight: 700; letter-spacing: -1.5px; color: #111827; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cam-warn-title { font-size: 23px; font-weight: 600; color: #111827; margin-top: 3px; white-space: nowrap; }
 .cam-warn-flag {
   position: absolute; bottom: -13px; right: 16px; display: none;
   padding: 4px 12px; border-radius: 11px; background: #e02424; color: #fff;
