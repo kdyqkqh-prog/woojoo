@@ -17,10 +17,25 @@
   const NAV_BASE = location.origin + location.pathname.replace(/index\.html$/, '');
   const OSRM_PRIMARY = 'https://router.project-osrm.org/route/v1/driving/';
   const OSRM_FALLBACK = 'https://routing.openstreetmap.de/routed-car/route/v1/driving/';
+  const MAP_STYLES = {
+    dark: 'https://tiles.openfreemap.org/styles/dark',
+    light: 'https://tiles.openfreemap.org/styles/positron'
+  };
+  const RASTER_FALLBACK = {
+    dark: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    light: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png'
+  };
+  const MAP_ATTR_VECTOR = '&copy; <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> &copy; OpenStreetMap contributors';
+  const MAP_ATTR_RASTER = {
+    dark: '&copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
+    light: '&copy; OpenStreetMap contributors · OSM.de'
+  };
+  const THEME_KEY = 'navTheme';
   const $ = (id) => document.getElementById(id);
 
   const S = {
-    map: null,
+    map: null, attribCtl: null,
+    theme: 'dark', glLayer: null, glMap: null, glReady: false, glFailed: false, baseMode: null, rasterLayer: null,
     camLayer: null, corridorLayer: null, routeCase: null, routeLine: null,
     posMarker: null, destMarker: null,
     camIndex: null, tiles: new Map(), tilePromises: new Map(), loadedCamCount: 0,
@@ -162,7 +177,7 @@
     S.map = L.map('map', {
       zoomControl: false, attributionControl: false, zoomSnap: 0.5, zoomDelta: 0.5, fadeAnimation: false
     }).setView([HOME.lat, HOME.lng], 14);
-    L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(S.map);
+    S.attribCtl = L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(S.map);
     addBaseMap();
     S.camLayer = L.layerGroup().addTo(S.map);
     S.corridorLayer = L.layerGroup().addTo(S.map);
@@ -174,25 +189,126 @@
     S.map.on('dragstart', () => { S.follow = false; updateRecenter(); });
   }
 
-  // 기본 지도: OSM.de 타일을 CSS 반전 필터로 다크하게. 오류가 많으면 Esri Dark Gray Base 로 대체.
+  // 기본 지도: OpenFreeMap 무료 벡터 지도 (야간 Dark / 주간 Positron) + MapLibre GL.
+  // WebGL·MapLibre 로드에 실패하면 Esri Dark Gray(야간) / OSM.de(주간) 래스터 타일로 폴백.
+  function supportsWebGL() {
+    try {
+      const c = document.createElement('canvas');
+      return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl')));
+    } catch (e) { return false; }
+  }
+
+  function afterBaseLayerChanged() {
+    if (S.map) S.map.invalidateSize();
+  }
+
+  function useRasterFallback() {
+    if (!S.map) return;
+    if (S.rasterLayer) { S.map.removeLayer(S.rasterLayer); S.rasterLayer = null; }
+    if (S.theme === 'light') {
+      S.rasterLayer = L.tileLayer(RASTER_FALLBACK.light, {
+        maxZoom: 19, maxNativeZoom: 19,
+        attribution: MAP_ATTR_RASTER.light
+      }).addTo(S.map);
+    } else {
+      S.rasterLayer = L.tileLayer(RASTER_FALLBACK.dark, {
+        maxZoom: 19, maxNativeZoom: 16,
+        attribution: MAP_ATTR_RASTER.dark
+      }).addTo(S.map);
+    }
+    S.baseMode = 'raster';
+    afterBaseLayerChanged();
+  }
+
+  function dropGlLayer() {
+    if (!S.glLayer) return;
+    try { S.map.removeLayer(S.glLayer); } catch (e) { /* noop */ }
+    S.glLayer = null;
+    S.glMap = null;
+    S.glReady = false;
+  }
+
+  function onGlFail() {
+    if (S.glFailed || !S.glLayer || S.glReady) return;
+    S.glFailed = true;
+    console.warn('OpenFreeMap 벡터 지도 로드 실패 — 래스터 타일로 폴백');
+    dropGlLayer();
+    useRasterFallback();
+  }
+
+  function addGlLayer() {
+    if (S.glFailed || !window.maplibregl || !L.maplibreGL || !supportsWebGL()) {
+      S.glFailed = true;
+      useRasterFallback();
+      return;
+    }
+    try {
+      S.glLayer = L.maplibreGL({
+        style: MAP_STYLES[S.theme],
+        attribution: MAP_ATTR_VECTOR,
+        pane: 'tilePane'
+      });
+      S.glLayer.addTo(S.map);
+      S.glMap = S.glLayer.getMaplibreMap();
+      S.baseMode = 'vector';
+      S.glReady = false;
+      S.glMap.on('style.load', () => { S.glReady = true; });
+      S.glMap.on('load', () => { S.glReady = true; });
+      S.glMap.on('error', () => {
+        if (!S.glReady) setTimeout(onGlFail, 800);
+      });
+      setTimeout(() => { if (S.glLayer && !S.glReady) onGlFail(); }, 12000);
+    } catch (e) {
+      console.error('maplibre init failed', e);
+      S.glFailed = true;
+      dropGlLayer();
+      useRasterFallback();
+    }
+  }
+
   function addBaseMap() {
-    const osmd = L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
-      maxZoom: 19, maxNativeZoom: 19, className: 'dark-tiles',
-      attribution: '&copy; OpenStreetMap contributors · OSM.de'
-    });
-    let errs = 0, switched = false;
-    osmd.on('tileerror', () => {
-      errs++;
-      if (!switched && errs >= 6) {
-        switched = true;
-        S.map.removeLayer(osmd);
-        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
-          maxZoom: 19, maxNativeZoom: 16,
-          attribution: '&copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'
-        }).addTo(S.map);
-      }
-    });
-    osmd.addTo(S.map);
+    addGlLayer();
+  }
+
+  function setBaseStyle() {
+    if (S.glLayer && S.glMap && !S.glFailed) {
+      S.glReady = false;
+      try { S.glMap.setStyle(MAP_STYLES[S.theme]); } catch (e) { onGlFail(); return; }
+      setTimeout(() => { if (S.glLayer && !S.glReady) onGlFail(); }, 12000);
+    } else {
+      useRasterFallback();
+    }
+  }
+
+  /* ---------------- 주간/야간 테마 ---------------- */
+  function routeColors() {
+    return S.theme === 'light'
+      ? { line: '#0284c7', 'case': '#ffffff' }
+      : { line: '#4dd0ff', 'case': '#04203a' };
+  }
+
+  function applyTheme(theme, opts) {
+    opts = opts || {};
+    S.theme = theme === 'light' ? 'light' : 'dark';
+    const light = S.theme === 'light';
+    if (document.body) document.body.classList.toggle('theme-light', light);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', light ? '#f1f5f9' : '#0b0f17');
+    const btn = $('btnTheme');
+    if (btn) {
+      btn.textContent = light ? '🌙 야간' : '☀️ 주간';
+      btn.title = light ? '야간(다크) 지도로 전환' : '주간(밝은) 지도로 전환';
+      btn.setAttribute('aria-label', btn.title);
+    }
+    try { localStorage.setItem(THEME_KEY, S.theme); } catch (e) { /* noop */ }
+    const rc = routeColors();
+    if (S.routeCase) S.routeCase.setStyle({ color: rc['case'] });
+    if (S.routeLine) S.routeLine.setStyle({ color: rc.line });
+    if (!opts.mapNotReady) setBaseStyle();
+  }
+
+  function toggleTheme() {
+    applyTheme(S.theme === 'light' ? 'dark' : 'light');
   }
 
   /* ---------------- 카메라 타일 ---------------- */
@@ -405,7 +521,9 @@
   /* ---------------- 경로 계산 · 해석 ---------------- */
   function describeManeuver(m) {
     const mod = m.modifier || 'straight';
-    const side = { left: '왼쪽', right: '오른쪽', 'slight left': '왼쪽', 'slight right': '오른쪽', uturn: '유턴', straight: '직진' }[mod] || '오른쪽';
+    // 좌/우 회전 계열에만 방향 단어를 둔다 (유턴·직진·회전교차로 등은 null)
+    const side = { left: '왼쪽', right: '오른쪽', 'slight left': '왼쪽', 'slight right': '오른쪽' }[mod] || null;
+    const sideWord = side || '오른쪽';
     const turn = mod === 'left' ? '좌회전' : mod === 'right' ? '우회전' :
       mod === 'slight left' ? '좌회전' : mod === 'slight right' ? '우회전' :
         mod === 'uturn' ? '유턴' : mod === 'straight' ? '직진' : '회전';
@@ -413,28 +531,43 @@
     switch (m.type) {
       case 'turn':
       case 'end of road':
-        if (mod === 'straight') return { kind: 'straight', arrow: '↑', verb: '직진' };
-        return { kind: 'turn', arrow: arrow, verb: turn };
+        if (mod === 'straight') return { kind: 'straight', arrow: '↑', verb: '직진', side: null };
+        return { kind: 'turn', arrow: arrow, verb: turn, side: side };
       case 'continue':
-        if (mod === 'left' || mod === 'right') return { kind: 'turn', arrow: arrow, verb: turn };
-        return { kind: 'straight', arrow: '↑', verb: '직진' };
+        if (mod === 'left' || mod === 'right') return { kind: 'turn', arrow: arrow, verb: turn, side: side };
+        return { kind: 'straight', arrow: '↑', verb: '직진', side: null };
       case 'new name':
-        return { kind: 'straight', arrow: '↑', verb: '직진' };
+        return { kind: 'straight', arrow: '↑', verb: '직진', side: null };
       case 'fork':
-        return { kind: 'turn', arrow: arrow, verb: side + ' 갈림길' };
+        return { kind: 'turn', arrow: arrow, verb: sideWord + ' 갈림길', side: side };
       case 'merge':
-        return { kind: 'turn', arrow: mod.indexOf('left') >= 0 ? '↖' : '↗', verb: side + ' 합류' };
+        return { kind: 'turn', arrow: mod.indexOf('left') >= 0 ? '↖' : '↗', verb: sideWord + ' 합류', side: side };
       case 'on ramp':
-        return { kind: 'turn', arrow: mod.indexOf('left') >= 0 ? '↖' : '↗', verb: side + ' 진입로' };
+        return { kind: 'turn', arrow: mod.indexOf('left') >= 0 ? '↖' : '↗', verb: sideWord + ' 진입로', side: side };
       case 'off ramp':
-        return { kind: 'turn', arrow: mod.indexOf('left') >= 0 ? '↖' : '↗', verb: side + ' 출구' };
+        return { kind: 'turn', arrow: mod.indexOf('left') >= 0 ? '↖' : '↗', verb: sideWord + ' 출구', side: side };
       case 'roundabout':
-        return { kind: 'turn', arrow: '↻', verb: '회전교차로' + (m.exit ? ' ' + m.exit + '번째 출구' : '') };
+        return { kind: 'turn', arrow: '↻', verb: '회전교차로' + (m.exit ? ' ' + m.exit + '번째 출구' : ''), side: null };
       case 'arrive':
-        return { kind: 'arrive', arrow: '◎', verb: '목적지' };
+        return { kind: 'arrive', arrow: '◎', verb: '목적지', side: null };
       default:
-        return { kind: 'turn', arrow: arrow, verb: turn };
+        return { kind: 'turn', arrow: arrow, verb: turn, side: side };
     }
+  }
+
+  // "오른쪽 4번째 블록 우회전" / "왼쪽 2번째 블록에서 좌회전" 처럼 N번째 블록 표현을 만든다.
+  // 합류·진입로처럼 verb 안에 이미 방향(왼쪽/오른쪽)이 들어 있으면 방향을 겹쳐 쓰지 않는다.
+  function blockManeuverText(desc, k) {
+    if (k === 0) {
+      const front = '바로 앞 ' + desc.verb;
+      return { screen: front, voice: front };
+    }
+    const withSide = !!(desc.side && desc.verb !== '유턴' && desc.verb.indexOf(desc.side) < 0);
+    const n = k + 1;
+    return {
+      screen: (withSide ? desc.side + ' ' : '') + n + '번째 블록 ' + desc.verb,
+      voice: (withSide ? desc.side + ' ' : '') + n + '번째 블록에서 ' + desc.verb
+    };
   }
 
   // OSRM route → 앱 내부 경로 구조
@@ -548,8 +681,9 @@
   function drawRoute(route) {
     if (S.routeCase) { S.map.removeLayer(S.routeCase); S.routeCase = null; }
     if (S.routeLine) { S.map.removeLayer(S.routeLine); S.routeLine = null; }
-    S.routeCase = L.polyline(route.line, { color: '#04203a', weight: 17, opacity: 0.95, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
-    S.routeLine = L.polyline(route.line, { color: '#4dd0ff', weight: 8, opacity: 1, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
+    const rc = routeColors();
+    S.routeCase = L.polyline(route.line, { color: rc['case'], weight: 17, opacity: 0.95, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
+    S.routeLine = L.polyline(route.line, { color: rc.line, weight: 8, opacity: 1, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
   }
 
   function fitRoute(route) {
@@ -626,10 +760,10 @@
       main = d <= 25 ? '목적지에 도착했습니다' : '목적지까지 진행';
       sub = (S.destination ? S.destination.name : '') + (next.road ? ' · ' + next.road : '');
     } else if (desc.kind === 'straight') {
-      main = k > 0 ? '앞에 ' + k + '개 지나 계속 직진' : '계속 직진';
+      main = k > 0 ? (k + 1) + '번째 블록 직진' : '계속 직진';
       sub = '약 ' + fmtDist(d) + (next.road ? ' · ' + next.road : '');
     } else {
-      main = k === 0 ? '바로 앞 길에서 ' + desc.verb : '앞에 ' + k + '개 지나 ' + (k + 1) + '번째 길에서 ' + desc.verb;
+      main = blockManeuverText(desc, k).screen;
       sub = '약 ' + fmtDist(d) + (next.road ? ' · ' + next.road : '');
     }
     $('turnArrow').textContent = desc.arrow;
@@ -667,10 +801,7 @@
     } else if (desc.kind === 'straight') {
       phrase = near ? '계속 직진입니다.' : dd + ', 계속 직진입니다.';
     } else {
-      const lead = k === 0 ? '바로 앞 길에서' : '앞에 ' + k + '개 교차로를 지나 ' + (k + 1) + '번째 길에서';
-      phrase = near
-        ? '잠시 후, ' + (k === 0 ? '바로 앞 길에서' : (k + 1) + '번째 길에서') + ' ' + desc.verb + '입니다.'
-        : dd + ', ' + lead + ' ' + desc.verb + '입니다.';
+      phrase = (near ? '잠시 후, ' : dd + ', ') + blockManeuverText(desc, k).voice + '입니다.';
     }
     speak(phrase);
   }
@@ -1172,6 +1303,7 @@
     $('btnVoice').addEventListener('click', toggleVoice);
     $('setVoice').addEventListener('click', toggleVoice);
     $('setCam').addEventListener('click', toggleCam);
+    $('btnTheme').addEventListener('click', toggleTheme);
 
     $('btnRecenter').addEventListener('click', () => {
       S.follow = true;
@@ -1200,6 +1332,9 @@
 
   /* ---------------- 시작 ---------------- */
   function init() {
+    let savedTheme = null;
+    try { savedTheme = localStorage.getItem(THEME_KEY); } catch (e) { /* noop */ }
+    applyTheme(savedTheme === 'light' ? 'light' : 'dark', { mapNotReady: true });
     initMap();
     bindUI();
     updateHudSpeed(null);

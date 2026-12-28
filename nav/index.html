@@ -8,7 +8,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="leaflet/leaflet.css">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="maplibre/maplibre-gl.css">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -51,6 +52,7 @@
   <div id="hudEta" class="hud-eta">목적지를 선택하세요</div>
   <div class="hud-btns">
     <button id="btnVoice" class="hud-btn">🔊 음성 ON</button>
+    <button id="btnTheme" class="hud-btn theme-btn">☀️ 주간</button>
     <button id="btnRecenter" class="hud-btn">◎ 재중심</button>
   </div>
 </div>
@@ -172,6 +174,8 @@
 <div id="toast" class="toast hidden"></div>
 
 <script src="leaflet/leaflet.js"></script>
-<script src="app.js?v=4"></script>
+<script src="maplibre/maplibre-gl.js"></script>
+<script src="maplibre/leaflet-maplibre-gl.js"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

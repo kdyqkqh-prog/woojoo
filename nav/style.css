@@ -88,6 +88,7 @@ button { font-family: inherit; cursor: pointer; }
   height: 50px; padding: 0 16px; border-radius: 16px; background: rgba(10,15,25,.9);
   border: 1px solid rgba(255,255,255,.18); color: #e8eef7; font-size: 18px; font-weight: 700;
 }
+.hud-btn.theme-btn { border-color: #facc15; color: #fde68a; }
 .hud-btn.pulse { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56,189,248,.35); animation: pulse 1s infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(56,189,248,.12); } }
 
@@ -211,7 +212,7 @@ button { font-family: inherit; cursor: pointer; }
 
 /* Leaflet */
 .leaflet-container { background: #0b0f17; font-family: inherit; }
-.leaflet-tile-pane .dark-tiles { filter: invert(1) hue-rotate(180deg) brightness(.86) contrast(1.05) saturate(.62); }
+.leaflet-gl-layer.maplibregl-map { position: absolute; left: 0; top: 0; pointer-events: none; }
 .leaflet-control-attribution { background: rgba(8,13,22,.7) !important; color: #8fa3bd !important; font-size: 10px !important; }
 .leaflet-control-attribution a { color: #9fb0c8 !important; }
 .leaflet-popup-content-wrapper { background: #111a29; color: #e8eef7; border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.6); }
@@ -220,6 +221,58 @@ button { font-family: inherit; cursor: pointer; }
 .leaflet-popup-content { margin: 12px 14px; font-size: 15px; line-height: 1.5; }
 .pop b { font-size: 17px; }
 .pop-sub { color: #9fb0c8; font-size: 12px; margin-top: 4px; }
+
+/* ---------- 주간 테마 (Positron) ---------- */
+body.theme-light { background: #eef2f7; color: #0f172a; }
+body.theme-light #map { background: #e5e7eb; }
+body.theme-light .pill { background: rgba(255,255,255,.92); color: #0f172a; border-color: rgba(15,23,42,.18); box-shadow: 0 2px 10px rgba(15,23,42,.14); }
+body.theme-light .pill.primary { background: #1d4ed8; border-color: #3b82f6; color: #fff; }
+body.theme-light .turn-card { background: rgba(255,255,255,.95); border-color: rgba(2,132,199,.45); box-shadow: 0 8px 30px rgba(15,23,42,.18); }
+body.theme-light .turn-arrow { color: #0284c7; }
+body.theme-light .turn-sub { color: #475569; }
+body.theme-light .turn-dist { color: #0f172a; }
+body.theme-light .turn-dist small { color: #64748b; }
+body.theme-light .speed-wrap,
+body.theme-light .hud-eta,
+body.theme-light .hud-btn { background: rgba(255,255,255,.93); color: #0f172a; border-color: rgba(15,23,42,.16); box-shadow: 0 6px 24px rgba(15,23,42,.12); }
+body.theme-light .hud-btn.theme-btn { border-color: #1d4ed8; color: #1d4ed8; }
+body.theme-light .speed-num.nospeed { color: #64748b; }
+body.theme-light .speed-unit { color: #475569; }
+body.theme-light .status-line { background: rgba(255,255,255,.82); color: #334155; }
+body.theme-light .sim-bar { background: rgba(255,255,255,.95); border-color: rgba(2,132,199,.5); color: #0f172a; }
+body.theme-light .sim-bar button { background: #e2e8f0; color: #0f172a; border-color: rgba(15,23,42,.18); }
+body.theme-light .sim-tag { color: #0284c7; }
+body.theme-light .start-card { background: rgba(255,255,255,.97); border-color: rgba(2,132,199,.5); box-shadow: 0 12px 40px rgba(15,23,42,.2); }
+body.theme-light .start-sub { color: #475569; }
+body.theme-light .mask { background: rgba(15,23,42,.35); }
+body.theme-light .drawer { background: #f8fafc; border-left-color: rgba(15,23,42,.12); box-shadow: -10px 0 40px rgba(15,23,42,.2); }
+body.theme-light .drawer-close { background: #e2e8f0; color: #0f172a; border-color: rgba(15,23,42,.18); }
+body.theme-light .dnav { background: #e2e8f0; color: #475569; border-color: rgba(15,23,42,.12); }
+body.theme-light .dnav.active { background: #1d4ed8; color: #fff; border-color: #3b82f6; }
+body.theme-light #searchInput { background: #fff; color: #0f172a; border-color: rgba(15,23,42,.2); }
+body.theme-light .fav-chip { background: #e2e8f0; color: #0f172a; border-color: rgba(15,23,42,.14); }
+body.theme-light .result-item { background: #fff; color: #0f172a; border-color: rgba(15,23,42,.12); }
+body.theme-light .result-item span { color: #475569; }
+body.theme-light .hint { color: #475569; }
+body.theme-light .hint code, body.theme-light .url-box code { background: #e2e8f0; color: #0f172a; }
+body.theme-light .card { background: #fff; border-color: rgba(15,23,42,.1); }
+body.theme-light .url-box { background: #f1f5f9; border-color: rgba(15,23,42,.1); }
+body.theme-light .steps { color: #334155; }
+body.theme-light .toggle { background: #cbd5e1; color: #475569; border-color: rgba(15,23,42,.15); }
+body.theme-light .toggle.on { background: #16a34a; border-color: #22c55e; color: #fff; }
+body.theme-light .btn-secondary { background: #e0f2fe; color: #0c4a6e; border-color: rgba(2,132,199,.45); }
+body.theme-light .sim-step { background: #e2e8f0; color: #0f172a; border-color: rgba(15,23,42,.14); }
+body.theme-light .info-content th { color: #475569; }
+body.theme-light .info-content th, body.theme-light .info-content td { border-bottom-color: rgba(15,23,42,.08); }
+body.theme-light .info-content p, body.theme-light .info-content ul { color: #334155; }
+body.theme-light .leaflet-container { background: #e5e7eb; }
+body.theme-light .leaflet-control-attribution { background: rgba(255,255,255,.82) !important; color: #475569 !important; }
+body.theme-light .leaflet-control-attribution a { color: #334155 !important; }
+body.theme-light .leaflet-popup-content-wrapper { background: #fff; color: #0f172a; box-shadow: 0 6px 24px rgba(15,23,42,.22); }
+body.theme-light .leaflet-popup-tip { background: #fff; }
+body.theme-light .leaflet-container a.leaflet-popup-close-button { color: #475569; }
+body.theme-light .pop-sub { color: #64748b; }
+body.theme-light .dest-pin { box-shadow: 0 3px 12px rgba(15,23,42,.35); }
 
 /* ---------- 모바일 세로 ---------- */
 @media (max-width: 760px), (orientation: portrait) and (max-width: 1024px) {
