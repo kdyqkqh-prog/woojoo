@@ -16,7 +16,7 @@ html, body {
   font-family: "IBM Plex Sans KR", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   -webkit-user-select: none; user-select: none;
 }
-/* Heading-Up 회전 래퍼: JS(layoutMapFrame)가 화면 대각선을 덮는 크기·피벗(50%·67.5%) 위치를 px로 지정하고
+/* Heading-Up 회전 래퍼: JS(layoutMapFrame)가 화면 대각선을 덮는 크기·피벗(50%·78%) 위치를 px로 지정하고
    applyMapRot이 transform: rotate(-heading)을 건다. (회전해도 모서리에 빈 곳이 생기지 않음) */
 #mapWrap {
   position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 1;

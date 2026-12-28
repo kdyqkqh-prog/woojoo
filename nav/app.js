@@ -246,10 +246,10 @@
 
   /* ---------------- Heading-Up 지도 회전 ----------------
      네이버 지도 JS API v3에는 지도 회전이 없으므로 #mapWrap을 화면 전체 대각선보다 크게 배치하고
-     내 차 위치 화면 좌표(가로 50% · 세로 67.5%)를 회전 피벗으로 CSS rotate(-heading)을 건다.
+     내 차 위치 화면 좌표(가로 50% · 세로 78%)를 회전 피벗으로 CSS rotate(-heading)을 건다.
      지도 중심이 곧 피벗(래퍼 중심)이므로 추종 중에는 “지도 중심 = 내 차 위치”만 유지하면,
-     어떤 각도로 돌려도 내 차는 항상 (50%, 67.5%)에 있고 화살표(pos-rot heading)는 화면 12시(↑)를 본다. */
-  const CAR_PIVOT = { x: 0.5, y: 0.675 };
+     어떤 각도로 돌려도 내 차는 항상 (50%, 78%)에 있고 화살표(pos-rot heading)는 화면 12시(↑)를 본다. */
+  const CAR_PIVOT = { x: 0.5, y: 0.78 };
   function normDeg(d) { d = ((d % 360) + 360) % 360; return d > 180 ? d - 360 : d; }
   function shortestDelta(from, to) { return ((((to - from) % 360) + 540) % 360) - 180; }
 
@@ -322,7 +322,7 @@
     return headingUpOn() ? normDeg(-h) : 0;
   }
 
-  // 지도 중심은 항상 피벗(화면 50% · 67.5%)에 나타난다 → (lat,lng)을 화면의 원하는 지점 (qx,qy)에 두도록 중심을 계산해 이동
+  // 지도 중심은 항상 피벗(화면 50% · 78%)에 나타난다 → (lat,lng)을 화면의 원하는 지점 (qx,qy)에 두도록 중심을 계산해 이동
   function mapSetViewAt(lat, lng, zoom, qx, qy) {
     if (!S.map || S.mapFailed) return;
     const z = clamp(Math.round(zoom == null ? S.map.getZoom() : zoom), 6, 20);
@@ -411,7 +411,7 @@
       return;
     }
     try {
-      layoutMapFrame(); // 지도 생성 전에 래퍼를 화면 대각선보다 큰 정사각형(피벗 50%·67.5%)으로 배치
+      layoutMapFrame(); // 지도 생성 전에 래퍼를 화면 대각선보다 큰 정사각형(피벗 50%·78%)으로 배치
       const mapOpts = {
         center: new naver.maps.LatLng(HOME.lat, HOME.lng),
         zoom: 15,
@@ -524,16 +524,16 @@
     return S.userZoom != null ? clamp(S.userZoom, 6, 20) : base;
   }
 
-  // 내 차를 화면 가로 정확히 50% · 세로 67.5%(아래 1/3) 지점에 고정하고 지도만 이동·회전시킨다.
+  // 내 차를 화면 가로 정확히 50% · 세로 78%(아래 1/3) 지점에 고정하고 지도만 이동·회전시킨다.
   // Heading-Up: 래퍼 회전 피벗이 바로 그 지점이고 지도 중심 = 내 차이므로, 지도 중심을 내 차에 두기만 하면 된다.
   function applyFollowView(lat, lng, zoom) {
     if (!S.map || S.mapFailed) return;
     const z = clamp(Math.round(zoom), 6, 20);
-    mapSetView(lat, lng, z); // 지도 중심이 피벗(50%, 67.5%)에 나타난다 → 내 차가 그 자리에 고정
+    mapSetView(lat, lng, z); // 지도 중심이 피벗(50%, 78%)에 나타난다 → 내 차가 그 자리에 고정
   }
 
   // 부드러운 추종: GPS/시뮬 위치가 갱신되면 그 사이를 짧게 보간해
-  // 마커는 (50%, 67.5%) 한 점에 고정한 채 지도가 연속적으로 이동한다.
+  // 마커는 (50%, 78%) 한 점에 고정한 채 지도가 연속적으로 이동한다.
   const followAnim = { raf: 0, active: false, from: null, to: null, cur: null, curH: 0, last: null, lastH: 0, hFrom: 0, hTo: 0, zoom: 18, t0: 0, dur: 0, lastTick: 0 };
 
   function followStopAnim() {
@@ -1471,7 +1471,7 @@
     z = clamp(z, 6, 18);
     const k = Math.pow(2, z);
     const bcx = (sw.x + ne.x) / 2 * k, bcy = (sw.y + ne.y) / 2 * k;
-    // 경로 bbox 중심을 패딩 안 가용 영역의 한가운데에 둔다. (지도 중심은 화면 피벗 50%·67.5%에 나타나므로 그만큼 보정)
+    // 경로 bbox 중심을 패딩 안 가용 영역의 한가운데에 둔다. (지도 중심은 화면 피벗 50%·78%에 나타나므로 그만큼 보정)
     const qx = padL + availW / 2, qy = padT + availH / 2;
     const cx = bcx + (W * CAR_PIVOT.x - qx);
     const cy = bcy + (H * CAR_PIVOT.y - qy);
@@ -2161,7 +2161,7 @@
     S.pos.lat = lat; S.pos.lng = lng; S.pos.speed = speedKmh;
     const onRoute = !!(S.route && S.navActive);
     const followDriving = !!(onRoute && S.follow && !opts.noCenter);
-    // 추종 주행 중에는 부드러운 보간 애니메이션(followSmoothTo)이 마커를 (50%, 67.5%)에 고정한 채 지도를 움직인다
+    // 추종 주행 중에는 부드러운 보간 애니메이션(followSmoothTo)이 마커를 (50%, 78%)에 고정한 채 지도를 움직인다
     if (!followDriving) updatePosMarker(lat, lng, S.pos.heading);
     updateHudSpeed(speedKmh);
 
@@ -2184,7 +2184,7 @@
       updateBottomBar();
       updateRouteProgress();
       if (followDriving) {
-        // 클로즈업 주행 뷰: 내 차는 화면 중앙 하단(50%, 67.5%)에 고정, 지도만 부드럽게 이동
+        // 클로즈업 주행 뷰: 내 차는 화면 중앙 하단(50%, 78%)에 고정, 지도만 부드럽게 이동
         followSmoothTo(lat, lng, S.pos.heading, followZoomFor(speedKmh));
       }
     } else {
