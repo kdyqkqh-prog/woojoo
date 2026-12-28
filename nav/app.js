@@ -192,11 +192,12 @@
   }
 
   function posIcon(h) {
+    // 내 차 위치: 꽉 찬 흰색 원 + 두꺼운 딥블루 링 + 진한 그림자 + 솔리드 딥블루 화살표
     return {
       content: '<div class="pos-ico"><div class="pos-rot" style="transform:rotate(' + (h || 0) + 'deg)">' +
-        '<svg viewBox="0 0 48 48" width="48" height="48">' +
-        '<circle cx="24" cy="24" r="19" fill="rgba(56,189,248,.18)" stroke="#38bdf8" stroke-width="2.5"/>' +
-        '<path d="M24 9 L34 36 L24 30 L14 36 Z" fill="#38bdf8" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>' +
+        '<svg viewBox="0 0 48 48" width="48" height="48" style="filter:drop-shadow(0 2px 5px rgba(0,15,50,.65)) drop-shadow(0 0 1.5px rgba(255,255,255,.95))">' +
+        '<circle cx="24" cy="24" r="18.5" fill="#ffffff" stroke="#0047ff" stroke-width="3.5"/>' +
+        '<path d="M24 10.5 L35 37.5 L24 31 L13 37.5 Z" fill="#0047ff" stroke="#0038d8" stroke-width="1.2" stroke-linejoin="round"/>' +
         '</svg></div></div>',
       size: new naver.maps.Size(48, 48),
       anchor: new naver.maps.Point(24, 24)
@@ -239,7 +240,7 @@
       disableAnchor: true, pixelOffset: new naver.maps.Point(0, -44), disableAutoPan: false
     });
 
-    // 실시간 교통 레이어 — 기본 ON
+    // 실시간 교통 레이어 — 기본 OFF (좌측 교통 버튼으로 켤 수 있음)
     try {
       if (naver.maps.TrafficLayer) {
         S.trafficLayer = new naver.maps.TrafficLayer();
@@ -1506,14 +1507,18 @@
     if (desc.kind === 'arrive') {
       main = d <= 25 ? '목적지에 도착했습니다' : '목적지까지 진행';
       sub = (S.destination ? shortDestName(S.destination) : '') + (next.road ? ' · ' + next.road : '');
+    } else if (shopPhrase(next, desc)) {
+      // 코너 상가명이 있으면 그것만 메인으로 ("텐퍼센트커피 남양산점 코너 좌회전")
+      main = shopPhrase(next, desc);
+      sub = '';
     } else if (desc.kind === 'straight') {
       main = k > 0 ? (k + 1) + '번째 블록 직진' : '계속 직진';
       if (next.road) main += ' · ' + next.road;
-      sub = shopPhrase(next, desc);
+      sub = '';
     } else {
       main = blockManeuverText(desc, k).screen;
       if (next.road) main += ' · ' + next.road;
-      sub = shopPhrase(next, desc);
+      sub = '';
     }
     // 지나칠 교차로: 가까운 3곳까지, 목록은 먼 곳(위) → 가까운 곳(아래) 순
     const shown = ahead.slice(0, 3).reverse();
