@@ -985,6 +985,14 @@
     const size = S.map.getSize ? S.map.getSize() : null;
     const W = size && size.width ? size.width : window.innerWidth;
     const H = size && size.height ? size.height : window.innerHeight;
+    // 네이버 지도는 이동·확대 시 overlayLayer 판 전체를 left/top/transform으로 옮긴다 → 판의 현재 원점만큼 보정
+    const mapEl = $('map');
+    const pane = ov._el.parentElement;
+    let ox = 0, oy = 0;
+    if (mapEl && pane && pane.getBoundingClientRect && mapEl.getBoundingClientRect) {
+      const pr = pane.getBoundingClientRect(), mr = mapEl.getBoundingClientRect();
+      ox = pr.left - mr.left; oy = pr.top - mr.top;
+    }
     const cw = llToWorld(c.lat(), c.lng(), z);
     for (let i = 0; i < items.length; i++) {
       const it = items[i], el = nodes[i];
@@ -993,9 +1001,10 @@
       let x = 0, y = 0;
       if (vis) {
         const w = llToWorld(it.lat, it.lng, z);
-        x = Math.round((w.x - cw.x + W / 2) * 10) / 10;
-        y = Math.round((w.y - cw.y + H / 2) * 10) / 10;
-        vis = x > -16 && x < W + 16 && y > -16 && y < H + 16;
+        const vx = w.x - cw.x + W / 2, vy = w.y - cw.y + H / 2; // 화면(뷰포트) 기준 픽셀
+        vis = vx > -16 && vx < W + 16 && vy > -16 && vy < H + 16;
+        x = Math.round((vx - ox) * 10) / 10;
+        y = Math.round((vy - oy) * 10) / 10;
       }
       if (!vis) {
         if (el._vis !== false) { el.style.display = 'none'; el._vis = false; }
