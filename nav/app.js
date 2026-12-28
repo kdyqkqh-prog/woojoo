@@ -227,15 +227,29 @@
   }
 
   function posIcon(h) {
-    // 내 차 위치: 꽉 찬 흰색 원 + 두꺼운 딥블루 링 + 진한 그림자 + 솔리드 딥블루 화살표
     return {
       content: '<div class="pos-ico"><div class="pos-rot" style="transform:rotate(' + (h || 0) + 'deg)">' +
-        '<svg viewBox="0 0 48 48" width="48" height="48" style="filter:drop-shadow(0 2px 5px rgba(0,15,50,.65)) drop-shadow(0 0 1.5px rgba(255,255,255,.95))">' +
-        '<circle cx="24" cy="24" r="18.5" fill="#ffffff" stroke="#0047ff" stroke-width="3.5"/>' +
-        '<path d="M24 10.5 L35 37.5 L24 31 L13 37.5 Z" fill="#0047ff" stroke="#0038d8" stroke-width="1.2" stroke-linejoin="round"/>' +
+        '<svg class="pos-tesla" viewBox="0 0 40 64" width="38" height="61" aria-hidden="true">' +
+        '<defs>' +
+        '<linearGradient id="teslaBody" x1="0" y1="0" x2="1" y2="1">' +
+        '<stop offset="0" stop-color="#ff5a4f"/><stop offset=".48" stop-color="#e11d48"/><stop offset="1" stop-color="#c81e1e"/>' +
+        '</linearGradient>' +
+        '<linearGradient id="teslaGlass" x1="0" y1="0" x2="0" y2="1">' +
+        '<stop offset="0" stop-color="#232f3d"/><stop offset="1" stop-color="#0a0f15"/>' +
+        '</linearGradient>' +
+        '</defs>' +
+        '<path d="M7 16.6 L3.6 17.8 C2.9 18.1 2.9 19.7 3.7 20 L7 21 Z" fill="#e11d48" stroke="#1a1f24" stroke-width="1.1" stroke-linejoin="round"/>' +
+        '<path d="M33 16.6 L36.4 17.8 C37.1 18.1 37.1 19.7 36.3 20 L33 21 Z" fill="#e11d48" stroke="#1a1f24" stroke-width="1.1" stroke-linejoin="round"/>' +
+        '<path d="M20 2.5 C25.8 2.5 30.2 5.2 31.6 10.2 C33 15 33.6 19 33.6 23 L33.6 45 C33.6 52.5 31 58.2 26 60.6 C24.2 61.5 22.1 62 20 62 C17.9 62 15.8 61.5 14 60.6 C9 58.2 6.4 52.5 6.4 45 L6.4 23 C6.4 19 7 15 8.4 10.2 C9.8 5.2 14.2 2.5 20 2.5 Z" fill="url(#teslaBody)" stroke="#1a1f24" stroke-width="1.5"/>' +
+        '<path d="M20 13.2 C23.8 13.2 26.6 14.9 27.8 18.2 C28.8 21 29 25 28.6 30 L27.6 43.6 C27 47.8 23.9 50.6 20 50.6 C16.1 50.6 13 47.8 12.4 43.6 L11.4 30 C11 25 11.2 21 12.2 18.2 C13.4 14.9 16.2 13.2 20 13.2 Z" fill="url(#teslaGlass)" stroke="#0a0f15" stroke-width="0.9"/>' +
+        '<path d="M14.8 20.6 C15.8 19.2 17.6 18.4 19.4 18.3 L18.6 31.5 L15.8 31.8 Z" fill="rgba(255,255,255,.10)"/>' +
+        '<path d="M9.1 8.9 C10.1 6.9 11.7 5.6 13.4 5.2 L14.2 6.7 C12.8 7.2 11.6 8.2 10.8 9.7 Z" fill="#ffffff"/>' +
+        '<path d="M30.9 8.9 C29.9 6.9 28.3 5.6 26.6 5.2 L25.8 6.7 C27.2 7.2 28.4 8.2 29.2 9.7 Z" fill="#ffffff"/>' +
+        '<path d="M10.7 58.2 C11.9 59.4 13.2 60.1 14.7 60.4 L14.1 61.7 C12.3 61.2 10.7 60.5 9.5 59.4 Z" fill="#ffb3ad"/>' +
+        '<path d="M29.3 58.2 C28.1 59.4 26.8 60.1 25.3 60.4 L25.9 61.7 C27.7 61.2 29.3 60.5 30.5 59.4 Z" fill="#ffb3ad"/>' +
         '</svg></div></div>',
-      size: new naver.maps.Size(48, 48),
-      anchor: new naver.maps.Point(24, 24)
+      size: new naver.maps.Size(38, 61),
+      anchor: new naver.maps.Point(19, 30.5)
     };
   }
   function destIcon() {

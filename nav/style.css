@@ -560,9 +560,14 @@ body.sb-collapsed .sidebar { display: none; }
 
 /* ---------- 지도 마커 (네이버 지도 HTML 아이콘) ---------- */
 .pos-ico, .dest-ico, .cam-ico, .junc-ico { background: none !important; border: none !important; }
-.pos-ico { width: 48px; height: 48px; }
+.pos-ico { width: 38px; height: 61px; }
 .dest-ico { width: 46px; height: 46px; }
-.pos-rot { width: 48px; height: 48px; transform-origin: 50% 50%; }
+.pos-rot { width: 38px; height: 61px; transform-origin: 50% 50%; }
+/* 내 차 마커: 위에서 내려다본 빨간 테슬라 (흰 후광 외곽선 + 바닥 그림자) */
+.pos-tesla {
+  display: block; width: 38px; height: 61px;
+  filter: drop-shadow(0 0 1.3px #fff) drop-shadow(0 0 1.3px #fff) drop-shadow(0 0 4px rgba(255, 255, 255, .7)) drop-shadow(0 3px 4px rgba(0, 0, 0, .55));
+}
 .dest-pin {
   width: 46px; height: 46px; border-radius: 50%; background: #2563eb; border: 3px solid #fff;
   display: flex; align-items: center; justify-content: center; font-size: 22px;
