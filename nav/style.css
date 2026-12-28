@@ -201,7 +201,7 @@ body.sb-collapsed .sidebar { display: none; }
 /* 좌상단 턴 안내 카드 + SVG 교차로 다이어그램 — v32 초소형(195px · 면적 ~1/4) */
 .turn-card {
   position: relative; width: 100%; color: #fff;
-  background: var(--panel); border-radius: 14px; padding: 7px 6px 5px;
+  background: var(--panel); border-radius: 14px; padding: 7px 6px 4px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .06);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
