@@ -49,6 +49,16 @@
     } catch (e) { return 100; }
   }
   const GRID = 0.2;
+  /* 🧭 v50: 3D 주행 뷰 — CSS 원근 기울기(perspective 1050px · rotateX 38° · scale 1.6) 상수
+     scale 1.6 은 기울인 평면이 화면 위쪽(지평선 부근)까지 덮이도록 지도를 조금 확대하는 값.
+     컨테이너 크기(layoutMapFrame)도 이 원근 기하로 화면 네 모서리를 역투영해 계산한다. */
+  const TILT = { d: 1050, deg: 38, scale: 1.6 };
+  const TILT_COS = Math.cos(TILT.deg * Math.PI / 180);
+  const TILT_SIN = Math.sin(TILT.deg * Math.PI / 180);
+  const VIEW3D_KEY = 'nav_view3d_v1';
+  function loadView3d() {
+    try { return localStorage.getItem(VIEW3D_KEY) === '1'; } catch (e) { return false; }
+  }
   // v47: 어린이보호구역 (schoolzones/, 0.2° 격자 타일) — 법령 기본 반경 300m · 경로 좌우 120m 이내 매칭
   const SZ_GRID = 0.2;
   const SZ_RADIUS = 300;
@@ -76,6 +86,7 @@
     pos: { lat: HOME.lat, lng: HOME.lng, heading: 0, speed: null, source: 'fallback' },
     follow: true,
     mapWrap: null, frame: null, mapRot: 0,
+    view3d: loadView3d(), tiltApplied: false,
     rot: { raf: 0, active: false, from: 0, to: 0, t0: 0, dur: 0 },
     dragJustEnded: 0,
     route: null, progress: 0, navActive: false, destination: null,
@@ -252,9 +263,16 @@
     showMapError(window.__navMapError || '네이버 지도 인증 실패 — Client ID와 웹 서비스 URL 등록을 확인하세요.');
   }
 
+  // v50: 내 차 마커 회전 — 3D 기울기 중에는 #mapTilt 의 rotateX(38°)·scale(1.6)를 2D 변환으로 상쇄
+  // (mapWrap rotate(-h) × pos-rot rotate(h) = 0 → 남는 건 cos38 세로 압축과 1.6 확대뿐이라 scaleY·scale 로 되돌린다)
+  function posRotTransform(h) {
+    const r = 'rotate(' + Math.round(h || 0) + 'deg)';
+    if (!S.tiltApplied) return r;
+    return r + ' scale(' + (1 / TILT.scale).toFixed(4) + ', ' + (1 / (TILT.scale * TILT_COS)).toFixed(4) + ')';
+  }
   function posIcon(h) {
     return {
-      content: '<div class="pos-ico"><div class="pos-rot" style="transform:rotate(' + (h || 0) + 'deg)">' +
+      content: '<div class="pos-ico"><div class="pos-rot" style="transform:' + posRotTransform(h) + '">' +
         '<svg class="pos-tesla" viewBox="0 0 40 64" width="46" height="74" aria-hidden="true">' +
         '<defs>' +
         '<linearGradient id="teslaBody" x1="0" y1="0" x2="1" y2="1">' +
@@ -295,6 +313,45 @@
   function normDeg(d) { d = ((d % 360) + 360) % 360; return d > 180 ? d - 360 : d; }
   function shortestDelta(from, to) { return ((((to - from) % 360) + 540) % 360) - 180; }
 
+  function tiltWanted() {
+    // 3D 는 주행 추종(Heading-Up) 중에만 — 전체 보기(overview)·첫 검색 화면·정지 중·드래그로 정북 고정 시엔 2D 로 펴진다
+    return !!(S.view3d && S.route && S.navActive && S.follow && !S.overview && S.map && !S.mapFailed);
+  }
+  // 3D 원근 기울기 상태를 body.view3d 로 반영 (0.35s CSS transition). 바뀜이 있을 때만 레이아웃·마커를 갱신
+  function applyMapTilt() {
+    const on = tiltWanted();
+    if (on === S.tiltApplied) return false;
+    S.tiltApplied = on;
+    document.body.classList.toggle('view3d', on);
+    layoutMapFrame(); // 3D 는 원근으로 화면 네 모서리까지 덮을 만큼 지도 컨테이너를 크게
+    if (S.map && !S.mapFailed) {
+      try { if (typeof S.map.refresh === 'function') S.map.refresh(); } catch (e) { /* noop */ }
+    }
+    updatePosMarker(S.pos.lat, S.pos.lng, S.pos.heading); // 내 차 스케일·세로 보정 갱신
+    updateViewButtons();
+    return true;
+  }
+  // 3D 원근 투영에서 화면 네 모서리를 덮는 데 필요한 기울인 평면 반지름(px) → 컨테이너 한 변 M
+  function tiltFrameM(W, H, px, py) {
+    const d = TILT.d, c = TILT_COS, s = TILT_SIN;
+    let rMax = 0;
+    const pts = [[0, 0], [W, 0], [0, H], [W, H]];
+    for (let i = 0; i < pts.length; i++) {
+      const dx = pts[i][0] - px, dy = pts[i][1] - py;
+      let yp, xp;
+      if (dy < 0) {
+        const t = (-dy) * d / (c * d - (-dy) * s); // 피벗 위쪽: 화면 dy 에 대응하는 기울인 평면의 y
+        yp = t; xp = Math.abs(dx) * (d + t * s) / d;
+      } else {
+        yp = dy * d / (c * d + dy * s);
+        xp = Math.abs(dx) * (d - yp * s) / d;
+      }
+      const r = Math.sqrt(xp * xp + yp * yp);
+      if (r > rMax) rMax = r;
+    }
+    return Math.ceil(2 * rMax / TILT.scale * 1.05 + 48);
+  }
+
   function layoutMapFrame() {
     const W = window.innerWidth, H = window.innerHeight;
     const px = W * CAR_PIVOT.x, py = H * CAR_PIVOT.y;
@@ -305,7 +362,8 @@
       if (d > maxD) maxD = d;
     }
     // 피벗에서 가장 먼 모서리까지의 거리 × 2 + 여유 → 어떤 각도로 회전해도 모서리에 빈 곳이 1px도 안 생긴다
-    const M = Math.ceil(maxD * 2 + 48);
+    let M = Math.ceil(maxD * 2 + 48);
+    if (S.tiltApplied) M = Math.max(M, tiltFrameM(W, H, px, py));
     S.frame = { W: W, H: H, px: px, py: py, M: M };
     const w = $('mapWrap');
     if (w) {
@@ -330,6 +388,7 @@
         w.style.setProperty('--map-rot-inv', '0deg');
       }
     }
+    applyMapTilt(); // v50: 3D 기울기 상태 갱신(바뀐 게 없으면 즉시 반환)
   }
 
   function rotStop() {
@@ -3516,6 +3575,7 @@
   }
 
   function updateRecenter() {
+    applyMapTilt(); // v50: 3D 기울기 상태를 follow/overview 변화에 맞춰 갱신
     const b = $('btnFollow');
     if (b) {
       b.classList.toggle('on', !!S.follow);
@@ -3556,7 +3616,7 @@
       S.posMarker.setPosition(toLatLng(lat, lng));
       const el = S.posMarker.getElement ? S.posMarker.getElement() : null;
       const rot = el && el.querySelector ? el.querySelector('.pos-rot') : null;
-      if (rot) rot.style.transform = 'rotate(' + Math.round(hdg) + 'deg)';
+      if (rot) rot.style.transform = posRotTransform(hdg);
       else S.posMarker.setIcon(posIcon(hdg));
     } catch (e) { /* noop */ }
   }
@@ -3945,7 +4005,9 @@
   }
 
   /* ---------------- 드로어 · 설정 · 정보 ---------------- */
-  const PANEL_TITLES = { search: '목적지 검색', shortcut: '아이폰 단축어 설정법', settings: '설정 · 시뮬레이션', info: '카메라 데이터 정보' };
+  // v50: 탭 바 없이 설정 화면 하나 — 데이터 출처·한계는 헤더 ⓘ 버튼으로 토글 (검색 패널은 사이드바 검색 버튼에서만)
+  const PANEL_TITLES = { search: '목적지 검색', settings: '설정', info: '데이터 출처 · 한계' };
+  let drawerPanel = 'settings';
 
   function openDrawer(panel) {
     closeFavPanel();
@@ -3953,19 +4015,41 @@
     closeChargePanel();
     $('drawer').classList.remove('hidden');
     $('drawerMask').classList.remove('hidden');
-    showPanel(panel || 'search');
+    showPanel(panel || 'settings');
   }
   function closeDrawer() {
     $('drawer').classList.add('hidden');
     $('drawerMask').classList.add('hidden');
   }
   function showPanel(name) {
+    if (!name || !$('panel-' + name)) name = 'settings';
+    drawerPanel = name;
     document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('hidden', p.id !== 'panel-' + name));
-    document.querySelectorAll('.dnav').forEach((b) => b.classList.toggle('active', b.dataset.panel === name));
-    $('drawerTitle').textContent = PANEL_TITLES[name] || '메뉴';
+    $('drawerTitle').textContent = PANEL_TITLES[name] || '설정';
+    const infoBtn = $('drawerInfo');
+    if (infoBtn) { infoBtn.classList.toggle('on', name === 'info'); infoBtn.setAttribute('aria-pressed', name === 'info' ? 'true' : 'false'); }
     if (name === 'settings') { updateSimTexts(); tlRenderKeyUI(); }
     if (name === 'info') renderInfo();
     if (name === 'search') setTimeout(() => { try { $('searchInput').focus(); } catch (e) { } }, 80);
+  }
+  function toggleInfoPanel() { showPanel(drawerPanel === 'info' ? 'settings' : 'info'); }
+
+  /* ---------------- 🧭 v50: 주행 뷰 2D / 3D ---------------- */
+  function updateViewButtons() {
+    const a = $('setView2d'), b = $('setView3d');
+    if (a) { a.classList.toggle('on', !S.view3d); a.setAttribute('aria-pressed', S.view3d ? 'false' : 'true'); }
+    if (b) { b.classList.toggle('on', !!S.view3d); b.setAttribute('aria-pressed', S.view3d ? 'true' : 'false'); }
+  }
+  function setView3d(on, opts) {
+    on = !!on;
+    S.view3d = on;
+    try { localStorage.setItem(VIEW3D_KEY, on ? '1' : '0'); } catch (e) { /* noop */ }
+    updateViewButtons();
+    applyMapTilt();
+    if (!opts || !opts.silent) {
+      if (on && !(S.route && S.navActive && S.follow)) toast('3D 주행 뷰 — 길안내 주행 중에 비스듬히 보입니다', 1900);
+      else toast(on ? '주행 뷰 3D' : '주행 뷰 2D', 1200);
+    }
   }
 
   /* ---------------- 안내 종료 · 사이드바 접기 ---------------- */
@@ -5444,7 +5528,8 @@
 
     $('drawerClose').addEventListener('click', closeDrawer);
     $('drawerMask').addEventListener('click', closeDrawer);
-    document.querySelectorAll('.dnav').forEach((b) => b.addEventListener('click', () => showPanel(b.dataset.panel)));
+    $('drawerInfo').addEventListener('click', toggleInfoPanel);
+    $('infoBack').addEventListener('click', () => showPanel('settings'));
     document.querySelectorAll('.fav-chip').forEach((b) => b.addEventListener('click', () => startFav(b.dataset.fav)));
 
     $('searchBtn').addEventListener('click', runSearch);
@@ -5462,6 +5547,10 @@
     }
     $('setTraffic').addEventListener('click', toggleTraffic);
     $('setCam').addEventListener('click', toggleCam);
+    // 🧭 v50: 주행 뷰 2D / 3D 세그먼트
+    $('setView2d').addEventListener('click', () => setView3d(false));
+    $('setView3d').addEventListener('click', () => setView3d(true));
+    updateViewButtons();
 
     // 🚦 실시간 신호등 인증키 입력칸(이 기기 localStorage에만 저장)
     $('tlKeySave').addEventListener('click', () => {
@@ -5504,11 +5593,6 @@
     $('simBarUp').addEventListener('click', () => changeSimSpeed(10));
     $('simBarOver').addEventListener('click', simOverspeed);
     $('simBarStop').addEventListener('click', () => stopSim(false));
-
-    $('urlTplQ').textContent = NAV_BASE + '?q=';
-    $('urlTplLat').textContent = NAV_BASE + '?lat=35.1157&lng=129.0399&name=' + encodeURIComponent('부산역');
-    $('copyTplQ').addEventListener('click', (e) => copyText(NAV_BASE + '?q=', e.currentTarget));
-    $('copyTplLat').addEventListener('click', (e) => copyText(NAV_BASE + '?lat=35.1157&lng=129.0399&name=' + encodeURIComponent('부산역'), e.currentTarget));
 
     // 📱 폰 → 차 원격 목적지 받기 UI
     $('setRemote').addEventListener('click', toggleRemote);

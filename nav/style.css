@@ -16,10 +16,27 @@ html, body {
   font-family: "IBM Plex Sans KR", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   -webkit-user-select: none; user-select: none;
 }
+/* v50: 3D 주행 뷰 원근 기울기 래퍼 — 2D 는 rotateX(0deg), body.view3d 일 때만 rotateX(38deg) · scale(1.6)
+   (원점은 내 차 피벗 50% · 78%). 둘 다 perspective() 가 들어간 같은 함수 목록이라 0.35s 동안 부드럽게 보간된다. */
+#mapTilt {
+  position: fixed; inset: 0; z-index: 1; overflow: hidden;
+  transform-origin: 50% 78%;
+  transform: perspective(1050px) rotateX(0deg) scale(1);
+  transition: transform 0.35s ease;
+  will-change: transform;
+}
+body.view3d #mapTilt { transform: perspective(1050px) rotateX(38deg) scale(1.6); }
+/* v50: 3D 일 때 화면 상단 24% 은은한 하늘빛 원근 안개 (지평선이 자연스럽게 멀어지도록) */
+.map-fog {
+  position: fixed; left: 0; right: 0; top: 0; height: 24vh; z-index: 2; pointer-events: none;
+  background: linear-gradient(to bottom, rgba(214,230,248,0.88) 0%, rgba(232,240,250,0.45) 45%, rgba(255,255,255,0) 100%);
+  opacity: 0; transition: opacity 0.35s ease;
+}
+body.view3d .map-fog { opacity: 1; }
 /* Heading-Up 회전 래퍼: JS(layoutMapFrame)가 화면 대각선을 덮는 크기·피벗(50%·78%) 위치를 px로 지정하고
    applyMapRot이 transform: rotate(-heading)을 건다. (회전해도 모서리에 빈 곳이 생기지 않음) */
 #mapWrap {
-  position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: 1;
+  position: absolute; left: 0; top: 0; width: 100vw; height: 100vh;
   transform-origin: 50% 50%; will-change: transform; --map-rot-inv: 0deg;
 }
 #map { position: relative; width: 100%; height: 100%; background: #e5e7eb; overflow: hidden; }
@@ -381,11 +398,17 @@ body.sb-collapsed .sidebar { display: none; }
   padding: 3px 2px; border: 2.5px solid #111827; border-radius: 9px;
   background: #ffd400; color: #111827; text-align: center; line-height: 1;
 }
-.sz-title { font-size: 1em; font-weight: 700; line-height: 1.05; letter-spacing: -1px; white-space: nowrap; }
-.sz-sub { font-size: .944em; font-weight: 700; line-height: 1.05; letter-spacing: .2px; white-space: nowrap; }
-.sz-plate { display: flex; align-items: baseline; justify-content: center; gap: .22em; margin-top: 2px; white-space: nowrap; }
-.sz-dist { font-size: 1.444em; font-weight: 700; line-height: 1.04; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
-.sz-phase { font-size: .778em; font-weight: 700; line-height: 1; letter-spacing: -.3px; }
+/* v50: 제목·부제 글자 굵기 살짝 다운(700→600) · 가로 구분선 · 남은 거리는 단속카메라처럼 빨간 배경 + 흰 글자 */
+.sz-title { font-size: 1em; font-weight: 600; line-height: 1.05; letter-spacing: -1px; white-space: nowrap; }
+.sz-sub { font-size: .944em; font-weight: 600; line-height: 1.05; letter-spacing: .2px; white-space: nowrap; }
+.sz-div { align-self: stretch; height: 0; border-top: 1.5px solid rgba(17, 24, 39, .45); margin: 3px 2px; }
+.sz-plate {
+  display: flex; align-items: baseline; justify-content: center; gap: .22em; margin-top: 1px; padding: 1px 8px 2px;
+  background: #dc2626; color: #fff; border-radius: 6px; white-space: nowrap;
+  box-shadow: 0 2px 7px rgba(0, 0, 0, .35);
+}
+.sz-dist { font-size: 1.444em; font-weight: 700; line-height: 1.04; letter-spacing: -1px; color: #fff; font-variant-numeric: tabular-nums; }
+.sz-phase { font-size: .778em; font-weight: 700; line-height: 1; letter-spacing: -.3px; color: #fff; }
 /* 보호구역 안(진입 후) — 노란 배너 은은한 노란 발광 */
 .sz-warn.inside {
   box-shadow: 0 0 0 2px rgba(255, 212, 0, .9), 0 0 18px 3px rgba(255, 212, 0, .65), 0 6px 18px rgba(0, 0, 0, .5);
@@ -610,13 +633,30 @@ body.sb-collapsed .sidebar { display: none; }
   background: #f8fafc; color: #0f172a; border-left: 1px solid rgba(15, 23, 42, .12);
   display: flex; flex-direction: column; box-shadow: -10px 0 40px rgba(15, 23, 42, .25);
 }
-.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 8px; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; }
 .drawer-title { font-size: 24px; font-weight: 600; }
+.drawer-headbtns { display: flex; align-items: center; gap: 8px; }
+/* v50: 작은 원형 ⓘ (데이터 출처·한계 토글) — 닫기 × 옆 */
+.drawer-info {
+  width: 40px; height: 40px; border-radius: 50%; padding: 0;
+  border: 1.5px solid rgba(15, 23, 42, .22); background: #e2e8f0; color: #475569;
+  display: flex; align-items: center; justify-content: center;
+}
+.drawer-info .ic { width: 22px; height: 22px; stroke-width: 2; }
+.drawer-info.on { background: #1d4ed8; border-color: #3b82f6; color: #fff; }
 .drawer-close { width: 46px; height: 46px; border-radius: 14px; border: 1px solid rgba(15, 23, 42, .18); background: #e2e8f0; color: #0f172a; font-size: 22px; }
-.drawer-nav { display: flex; gap: 6px; padding: 0 12px 10px; flex-wrap: wrap; }
-.dnav { flex: 1; min-width: 88px; height: 44px; border-radius: 12px; border: 1px solid rgba(15, 23, 42, .12); background: #e2e8f0; color: #475569; font-size: 15px; font-weight: 600; }
-.dnav.active { background: #1d4ed8; color: #fff; border-color: #3b82f6; }
 .drawer-body { flex: 1; overflow-y: auto; padding: 4px 14px 28px; -webkit-overflow-scrolling: touch; }
+.info-back {
+  align-self: flex-start; height: 44px; padding: 0 16px; border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, .16); background: #e2e8f0; color: #0f172a; font-size: 16px; font-weight: 600;
+}
+/* v50: 주행 뷰 2D / 3D 원터치 세그먼트 */
+.seg { display: flex; gap: 6px; padding: 2px; border-radius: 14px; background: #e2e8f0; }
+.seg-btn {
+  flex: 1; height: 50px; border-radius: 11px; border: none; background: transparent; color: #475569;
+  font-size: 19px; font-weight: 700;
+}
+.seg-btn.on { background: #1d4ed8; color: #fff; box-shadow: 0 3px 10px rgba(29, 78, 216, .35); }
 .panel { display: flex; flex-direction: column; gap: 12px; }
 
 .search-row { display: flex; gap: 8px; }

@@ -8,12 +8,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=49">
+<link rel="stylesheet" href="style.css?v=50">
 </head>
 <body class="theme-light">
 
-<!-- Heading-Up 회전용 래퍼: 지도보다 큰 정사각형을 화면 피벗(50%·78%)에 맞춰 배치하고 rotate(-heading) -->
-<div id="mapWrap"><div id="map"></div></div>
+<!-- v50: 3D 주행 뷰 원근 기울기 래퍼(perspective + rotateX 38°) — 2D 일 때는 rotateX(0) -->
+<div id="mapTilt"><div id="mapWrap"><div id="map"></div></div></div>
+<!-- v50: 3D 일 때 화면 상단 지평선 대기 원근 안개 그라데이션 -->
+<div id="mapFog" class="map-fog" aria-hidden="true"></div>
 <div id="mapError" class="map-error hidden" role="alert"></div>
 
 <!-- 왼쪽 세로 슬림 사이드바 -->
@@ -169,6 +171,7 @@
   <div class="sz-sign">
     <div class="sz-title">어린이보호구역</div>
     <div class="sz-sub">SCHOOL ZONE</div>
+    <div class="sz-div" aria-hidden="true"></div>
     <div class="sz-plate">
       <span id="szDist" class="sz-dist">120m</span>
       <span id="szPhase" class="sz-phase">전</span>
@@ -246,19 +249,18 @@
 <div id="drawerMask" class="mask hidden"></div>
 <aside id="drawer" class="drawer hidden" aria-hidden="true">
   <div class="drawer-head">
-    <div id="drawerTitle" class="drawer-title">목적지 검색</div>
-    <button id="drawerClose" class="drawer-close" aria-label="닫기">✕</button>
-  </div>
-  <div class="drawer-nav">
-    <button data-panel="search" class="dnav active">🔍 검색</button>
-    <button data-panel="shortcut" class="dnav">⌘ 단축어</button>
-    <button data-panel="settings" class="dnav">⚙ 설정·테스트</button>
-    <button data-panel="info" class="dnav">ℹ 데이터</button>
+    <div id="drawerTitle" class="drawer-title">설정</div>
+    <div class="drawer-headbtns">
+      <button id="drawerInfo" class="drawer-info" title="데이터 출처 · 한계" aria-label="데이터 출처 · 한계 보기" aria-pressed="false">
+        <svg viewBox="0 0 24 24" class="ic" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11 V17"/><circle cx="12" cy="7.3" r="1" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button id="drawerClose" class="drawer-close" aria-label="닫기">✕</button>
+    </div>
   </div>
   <div class="drawer-body">
 
-    <!-- 검색 -->
-    <section id="panel-search" class="panel">
+    <!-- 검색 (사이드바 검색 버튼에서만 열림 · 탭 없음) -->
+    <section id="panel-search" class="panel hidden">
       <div class="search-row">
         <input id="searchInput" type="search" placeholder="목적지 검색" autocomplete="off" enterkeyhint="search">
         <button id="searchBtn" class="btn-primary">검색</button>
@@ -270,39 +272,59 @@
       <div id="searchResults" class="results"></div>
     </section>
 
-    <!-- 단축어 -->
-    <section id="panel-shortcut" class="panel hidden">
+    <!-- 설정 (v50: 탭 바 없이 이 화면 하나 · 데이터 출처는 헤더 ⓘ 버튼) -->
+    <section id="panel-settings" class="panel">
+      <!-- 🧭 주행 뷰 2D / 3D -->
+      <div class="card" id="viewCard">
+        <div class="card-title">🧭 주행 뷰</div>
+        <div class="seg" role="group" aria-label="주행 뷰 2D 3D">
+          <button id="setView2d" class="seg-btn on" aria-pressed="true">2D 평면</button>
+          <button id="setView3d" class="seg-btn" aria-pressed="false">3D 입체</button>
+        </div>
+        <div class="hint">3D는 비스듬한 주행 시점으로 멀리까지 보여 줍니다. 전체 보기·정지 중에는 2D로 보입니다.</div>
+      </div>
+      <!-- 🔊 음성 안내 -->
       <div class="card">
-        <div class="card-title">아이폰 단축어 URL 템플릿</div>
-        <div class="url-box">
-          <code id="urlTplQ">https://kdyqkqh-prog.github.io/woojoo/nav/?q=</code>
-          <button id="copyTplQ" class="copy-btn">복사</button>
+        <div class="card-title">🔊 음성 안내</div>
+        <div class="toggle-row"><span>음성 안내</span><button id="setVoice" class="toggle on">ON</button></div>
+        <div class="vol-row">
+          <span class="vol-lbl">🔈 안내 음량</span>
+          <input id="setVoiceVol" class="vol-range" type="range" min="0" max="100" step="5" value="100" aria-label="안내 음량">
+          <span id="setVoiceVolVal" class="vol-val">100%</span>
         </div>
-        <div class="url-box">
-          <code id="urlTplLat">?lat=35.1157&amp;lng=129.0399&amp;name=부산역</code>
-          <button id="copyTplLat" class="copy-btn">복사</button>
-        </div>
-        <div class="hint">
-          <code>?q=목적지명</code> → 검색 후 첫 번째 결과로 즉시 경로 안내<br>
-          <code>?lat=위도&amp;lng=경도&amp;name=표시명</code> → 좌표로 바로 경로 안내
+        <div class="voice-test-row">
+          <button id="testVoice" class="btn-secondary">🔊 음성 테스트</button>
+          <div id="testVoiceMsg" class="voice-test-msg">탭하면 right.mp3 안내 음성을 바로 재생합니다</div>
         </div>
       </div>
+      <!-- 🚦 실시간 교통 표시 -->
       <div class="card">
-        <div class="card-title">아이폰 단축어 3단계</div>
-        <ol class="steps">
-          <li>단축어 앱에서 <b>+</b> → <b>동작 추가</b> → <b>URL 열기</b>를 고릅니다.</li>
-          <li>URL 칸에 위 주소(<code>…/nav/?q=</code>)를 넣고, 주소 뒤에 <b>URL에 입력 요청</b> 동작을 붙여 목적지를 입력받게 합니다.</li>
-          <li>단축어 이름을 \"내비\"로 정하고 홈 화면에 추가하거나 <b>\"시리야, 내비\"</b>로 실행합니다. 말한 목적지가 입력으로 들어가 검색 후 첫 결과로 바로 안내합니다.</li>
-        </ol>
-        <div class="hint">예) <code>…/nav/?q=부산역</code> → 부산역 검색 후 첫 결과로 즉시 경로 안내<br>
-        <code>…/nav/?lat=35.1157&amp;lng=129.0399&amp;name=부산역</code> → 좌표로 바로 경로 안내</div>
+        <div class="card-title">🚦 실시간 교통 표시</div>
+        <div class="toggle-row"><span>실시간 교통 레이어</span><button id="setTraffic" class="toggle">OFF</button></div>
       </div>
-    </section>
+      <!-- 📷 지도에 카메라 표시 -->
+      <div class="card">
+        <div class="card-title">📷 지도에 카메라 표시</div>
+        <div class="toggle-row"><span>지도에 단속카메라 표시</span><button id="setCam" class="toggle on">ON</button></div>
+      </div>
+      <div class="card">
+        <div class="card-title">🧪 시뮬레이션 · 주차 중 테스트</div>
+        <div class="hint">현재 경로를 따라 가상 주행하며 교차로 카운트 안내 · 과속 경고 · 빨간 테두리를 확인합니다.</div>
+        <div class="sim-btns">
+          <button id="simStart" class="btn-secondary">▶ 현재 경로 시뮬레이션</button>
+          <button id="simHomeWork" class="btn-secondary">🏠→🏢 우리집→원타워 시뮬레이션</button>
+        </div>
+        <div class="sim-row">
+          <button id="setSimDown" class="sim-step">−10</button>
+          <span id="setSimSpeed">50 km/h</span>
+          <button id="setSimUp" class="sim-step">＋10</button>
+          <button id="setSimOverspeed" class="btn-danger">⚡ 과속 테스트</button>
+        </div>
+      </div>
 
-    <!-- 설정 · 시뮬레이션 -->
-    <section id="panel-settings" class="panel hidden">
+      <!-- ↓↓↓ v50: 화면에서는 숨기되 기능·localStorage·ntfy 수신은 100% 유지 ↓↓↓ -->
       <!-- 📱 폰 → 차 원격 목적지 받기 (ntfy.sh) -->
-      <div class="card" id="remoteCard">
+      <div class="card hidden" id="remoteCard">
         <div class="card-title">📱 폰에서 목적지 받기</div>
         <div class="toggle-row"><span>폰 → 차 자동 수신</span><button id="setRemote" class="toggle on">ON</button></div>
         <div class="url-box">
@@ -320,22 +342,8 @@
         </div>
         <div class="hint">아이폰 <b>단축어</b>에서 <code>URL 내용 가져오기(POST)</code>로 위 주소에 목적지 글자나 공유 링크를 보내면 1초 만에 자동으로 안내를 시작합니다.</div>
       </div>
-      <div class="card">
-        <div class="toggle-row"><span>🔊 음성 안내</span><button id="setVoice" class="toggle on">ON</button></div>
-        <div class="vol-row">
-          <span class="vol-lbl">🔈 안내 음량</span>
-          <input id="setVoiceVol" class="vol-range" type="range" min="0" max="100" step="5" value="100" aria-label="안내 음량">
-          <span id="setVoiceVolVal" class="vol-val">100%</span>
-        </div>
-        <div class="voice-test-row">
-          <button id="testVoice" class="btn-secondary">🔊 음성 테스트</button>
-          <div id="testVoiceMsg" class="voice-test-msg">탭하면 right.mp3 안내 음성을 바로 재생합니다</div>
-        </div>
-        <div class="toggle-row"><span>🚦 실시간 교통 표시</span><button id="setTraffic" class="toggle">OFF</button></div>
-        <div class="toggle-row"><span>📸 지도에 카메라 표시</span><button id="setCam" class="toggle on">ON</button></div>
-      </div>
       <!-- 🚦 실시간 신호등 API 인증키 (이 기기 localStorage에만 저장 · 공개 저장소에 키 없음) -->
-      <div class="card" id="tlCard">
+      <div class="card hidden" id="tlCard">
         <div class="card-title">🚦 실시간 신호등 (가로형 · 남은 초)</div>
         <div class="hint">공공데이터포털 <b>교통안전 신호등 실시간 정보</b> 인증키를 넣으면 교차로 <b>400m 앞</b>에서 가로형 신호등과 남은 초를 표시합니다(현재 울산광역시 398곳). 키는 <b>이 기기에만</b> 저장되며 공개 저장소에는 들어가지 않습니다.</div>
         <div class="remote-edit tl-keyrow">
@@ -349,7 +357,7 @@
         <div class="hint tl-keyhint">단축어 URL에 <code>?tlkey=인증키</code>를 한 번 붙여 열면 자동 저장됩니다.</div>
       </div>
       <!-- 🚗 실시간 카카오 길찾기 REST API 키 (이 기기 localStorage에만 저장 · 공개 저장소에 키 없음) -->
-      <div class="card" id="kmCard">
+      <div class="card hidden" id="kmCard">
         <div class="card-title">🚗 실시간 카카오 길찾기</div>
         <div class="hint">카카오모빌리티 <b>자동차 길찾기</b> REST API 키를 넣으면 실시간 교통을 반영한 카카오모빌리티 경로·소요시간으로 안내합니다. 키는 <b>이 기기에만</b> 저장되며 공개 저장소에는 들어가지 않습니다. 키가 없거나 실패하면 무료 OSRM 길찾기로 자동 폴백됩니다.</div>
         <div class="remote-edit tl-keyrow">
@@ -362,24 +370,11 @@
         </div>
         <div class="hint tl-keyhint">단축어 URL에 <code>?kmkey=키</code>를 한 번 붙여 열면 자동 저장됩니다.</div>
       </div>
-      <div class="card">
-        <div class="card-title">🧪 시뮬레이션 · 주차 중 테스트</div>
-        <div class="hint">현재 경로를 따라 가상 주행하며 교차로 카운트 안내 · 과속 경고 · 빨간 테두리를 확인합니다.</div>
-        <div class="sim-btns">
-          <button id="simStart" class="btn-secondary">▶ 현재 경로 시뮬레이션</button>
-          <button id="simHomeWork" class="btn-secondary">🏠→🏢 우리집→원타워 시뮬레이션</button>
-        </div>
-        <div class="sim-row">
-          <button id="setSimDown" class="sim-step">−10</button>
-          <span id="setSimSpeed">50 km/h</span>
-          <button id="setSimUp" class="sim-step">＋10</button>
-          <button id="setSimOverspeed" class="btn-danger">⚡ 과속 테스트</button>
-        </div>
-      </div>
     </section>
 
-    <!-- 데이터 정보 -->
+    <!-- 데이터 정보 (헤더 ⓘ 버튼 → 토글) -->
     <section id="panel-info" class="panel hidden">
+      <button id="infoBack" class="info-back">← 설정</button>
       <div id="infoContent" class="info-content">
         <div class="hint">데이터 정보를 불러오는 중…</div>
       </div>
@@ -413,6 +408,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=49"></script>
+<script src="app.js?v=50"></script>
 </body>
 </html>
