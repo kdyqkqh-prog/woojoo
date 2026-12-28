@@ -1,7 +1,7 @@
 /* 제로 웹내비 — IMG_2863 스타일 (다크 글래스 패널 + 밝은 Liberty/Positron 지도) */
 :root {
-  --sb-w: 70px;            /* 왼쪽 사이드바 폭 */
-  --card-w: 320px;         /* 좌상단 턴 카드 폭 */
+  --sb-w: 52px;            /* 왼쪽 사이드바 폭 (v32: 70→52 슬림) */
+  --card-w: 195px;         /* 좌상단 턴 카드 폭 (v32: 320→195, 약 1/4 면적) */
   --panel: rgba(20, 25, 34, .93);
   --bar-bg: rgba(16, 20, 28, .93);
   --blue: #1d5cff;
@@ -32,8 +32,8 @@ button { font-family: inherit; cursor: pointer; }
 /* ---------- 왼쪽 세로 슬림 사이드바 ---------- */
 .sidebar {
   position: fixed; left: 0; top: 0; bottom: 0; width: var(--sb-w); z-index: 520;
-  display: flex; flex-direction: column; align-items: center; gap: 4px;
-  padding: 8px 0 10px; background: var(--bar-bg);
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 6px 0 8px; background: var(--bar-bg);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   box-shadow: 4px 0 20px rgba(0, 0, 0, .38), inset -1px 0 0 rgba(255, 255, 255, .05);
   overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
@@ -42,22 +42,22 @@ button { font-family: inherit; cursor: pointer; }
 body.sb-collapsed { --sb-w: 0px; }
 body.sb-collapsed .sidebar { display: none; }
 .sb-collapse {
-  flex: none; width: 58px; height: 56px; border-radius: 15px; border: none;
+  flex: none; width: 44px; height: 46px; border-radius: 12px; border: none;
   background: var(--blue); color: #fff; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 1px; font-size: 12px; font-weight: 600;
+  align-items: center; justify-content: center; gap: 1px; font-size: 10px; font-weight: 600;
   box-shadow: 0 4px 14px rgba(29, 92, 255, .45);
 }
-.sb-collapse .ic { width: 22px; height: 22px; stroke-width: 2.4; }
+.sb-collapse .ic { width: 18px; height: 18px; stroke-width: 2.4; }
 .sb-collapse:active { transform: scale(.96); }
 .sb-items { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; width: 100%; }
-.sb-sep { width: 34px; height: 1px; background: rgba(255, 255, 255, .13); margin: 5px 0; flex: none; }
+.sb-sep { width: 26px; height: 1px; background: rgba(255, 255, 255, .13); margin: 4px 0; flex: none; }
 .sb-btn {
-  flex: none; width: 58px; padding: 7px 0 5px; border-radius: 14px; border: none;
+  flex: none; width: 46px; padding: 6px 0 4px; border-radius: 12px; border: none;
   background: transparent; color: #e9eef6; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 3px;
-  font-size: 11px; font-weight: 600; line-height: 1.1; letter-spacing: -.2px;
+  align-items: center; justify-content: center; gap: 2px;
+  font-size: 10px; font-weight: 600; line-height: 1.1; letter-spacing: -.3px; white-space: nowrap;
 }
-.sb-btn .ic { width: 24px; height: 24px; }
+.sb-btn .ic { width: 20px; height: 20px; }
 .sb-btn:active { background: rgba(255, 255, 255, .1); }
 .sb-btn .ic.ico-off { display: none; }
 .sb-btn.muted .ic.ico-on { display: none; }
@@ -69,11 +69,11 @@ body.sb-collapsed .sidebar { display: none; }
 .sb-btn.off .ic { color: #8b98ac; }
 .sb-stop { color: #ff6b5e; }
 .sb-expand {
-  position: fixed; left: 8px; top: 8px; z-index: 525; width: 48px; height: 52px; border-radius: 15px;
+  position: fixed; left: 6px; top: 0; z-index: 525; width: 42px; height: 46px; border-radius: 12px;
   border: none; background: var(--blue); color: #fff; display: flex; align-items: center; justify-content: center;
   box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
 }
-.sb-expand .ic { width: 24px; height: 24px; stroke-width: 2.4; }
+.sb-expand .ic { width: 20px; height: 20px; stroke-width: 2.4; }
 .sb-btn.active { color: #ffd257; background: rgba(255, 210, 87, .12); }
 .sb-btn.active .ic { color: #ffd257; filter: drop-shadow(0 0 6px rgba(255, 196, 60, .55)); }
 
@@ -198,48 +198,50 @@ body.sb-collapsed .sidebar { display: none; }
   pointer-events: none;
 }
 .hud-left > * { pointer-events: auto; }
-/* 좌상단 턴 안내 카드 + SVG 교차로 다이어그램 */
+/* 좌상단 턴 안내 카드 + SVG 교차로 다이어그램 — v32 초소형(195px · 면적 ~1/4) */
 .turn-card {
   position: relative; width: 100%; color: #fff;
-  background: var(--panel); border-radius: 20px; padding: 16px 10px 10px;
-  box-shadow: 0 12px 36px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .06);
+  background: var(--panel); border-radius: 14px; padding: 8px 6px 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .06);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
-.tc-head { display: flex; align-items: flex-start; gap: 8px; padding: 2px 4px 12px 2px; }
+.tc-head { display: flex; align-items: flex-start; gap: 4px; padding: 1px 2px 6px 1px; }
 .turn-arrow {
-  flex: none; width: 52px; height: 52px; display: flex; align-items: center; justify-content: center;
-  font-size: 48px; line-height: 1; font-weight: 600; color: #3b9bff;
-  text-shadow: 0 0 16px rgba(59, 155, 255, .45);
+  flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+  font-size: 24px; line-height: 1; font-weight: 600; color: #3b9bff;
+  text-shadow: 0 0 10px rgba(59, 155, 255, .4);
 }
+/* v32: 유니코드 화살표(↰ ↱ ↖ ↗ ↶ ↑ ◎ ↻) 대신 인라인 SVG — 테슬라 리눅스 크로미움에서도 100% 렌더 */
+.turn-arrow svg { display: block; width: 26px; height: 26px; overflow: visible; }
 .tc-headtext { flex: 1; min-width: 0; }
-.turn-dist { font-size: 68px; font-weight: 700; line-height: 1.06; letter-spacing: -1.2px; color: #fff; font-variant-numeric: tabular-nums; }
-.turn-dist small { font-size: 32px; font-weight: 700; margin-left: 2px; color: #d7dee9; }
-.turn-main { margin-top: 8px; font-size: 19px; font-weight: 600; line-height: 1.3; color: #f1f5fa; white-space: normal; word-break: keep-all; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.turn-main.long { font-size: 16px; }
-.turn-sub { margin-top: 4px; font-size: 14px; font-weight: 500; line-height: 1.3; color: #9aa7ba; white-space: normal; word-break: keep-all; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.turn-dist { font-size: 36px; font-weight: 700; line-height: 1.06; letter-spacing: -0.6px; color: #fff; font-variant-numeric: tabular-nums; }
+.turn-dist small { font-size: 18px; font-weight: 700; margin-left: 1px; color: #d7dee9; }
+.turn-main { margin-top: 4px; font-size: 12.5px; font-weight: 600; line-height: 1.25; color: #f1f5fa; white-space: normal; word-break: keep-all; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.turn-main.long { font-size: 11px; }
+.turn-sub { margin-top: 2px; font-size: 10px; font-weight: 500; line-height: 1.25; color: #9aa7ba; white-space: normal; word-break: keep-all; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .turn-sub:empty { display: none; }
 .tc-diagram {
-  display: flex; gap: 6px; align-items: stretch; border-radius: 15px;
-  background: rgba(255, 255, 255, .05); padding: 7px 9px 7px 5px; min-height: 116px;
+  display: flex; gap: 4px; align-items: stretch; border-radius: 9px;
+  background: rgba(255, 255, 255, .05); padding: 3px 5px 3px 3px; min-height: 58px;
 }
-.tc-svg { flex: none; width: 102px; display: flex; align-items: center; justify-content: center; }
-.tc-svg svg { display: block; width: 98px; height: auto; }
-.tc-list { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 4px 0; gap: 5px; }
-.tl-row { display: flex; align-items: center; gap: 7px; }
+.tc-svg { flex: none; width: 56px; display: flex; align-items: center; justify-content: center; }
+.tc-svg svg { display: block; width: 54px; height: auto; }
+.tc-list { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0; gap: 2px; }
+.tl-row { display: flex; align-items: center; gap: 4px; }
 .tl-row .tl-txt { display: flex; flex-direction: column; line-height: 1.12; min-width: 0; }
-.tl-row .tl-txt b { font-size: 22px; font-weight: 600; color: #fff; letter-spacing: -.5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tl-row .tl-txt span { font-size: 16px; font-weight: 500; color: #a9b5c6; white-space: normal; word-break: keep-all; overflow-wrap: break-word; }
-.tl-turn .tl-txt b { font-size: 22px; }
+.tl-row .tl-txt b { font-size: 12.5px; font-weight: 600; color: #fff; letter-spacing: -.3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-row .tl-txt span { font-size: 10px; font-weight: 500; color: #a9b5c6; white-space: normal; word-break: keep-all; overflow-wrap: break-word; }
+.tl-turn .tl-txt b { font-size: 12.5px; }
 .tl-x {
-  flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--red); color: #fff;
-  font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center;
-  border: 1.5px solid #fff; box-shadow: 0 1px 6px rgba(0, 0, 0, .4);
+  flex: none; width: 13px; height: 13px; border-radius: 50%; background: var(--red); color: #fff;
+  font-size: 7px; font-weight: 600; display: flex; align-items: center; justify-content: center;
+  border: 1px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .4);
 }
 
 /* ---------- 차선 안내 바 (OSRM lanes 실제 데이터가 있을 때만 표시) ---------- */
 .lane-bar {
   align-self: flex-start; display: inline-flex; align-items: stretch; max-width: 100%; overflow: hidden;
-  padding: 9px 14px; border-radius: 18px; background: rgba(16, 20, 28, .93);
+  padding: 6px 10px; border-radius: 14px; background: rgba(16, 20, 28, .93);
   box-shadow: 0 10px 28px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .07);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
 }
@@ -261,69 +263,69 @@ body.sb-collapsed .sidebar { display: none; }
 
 /* ---------- 단속카메라 표지판 배지 (티맵식 세로형: [📷 제한속도] 원 + 빨간 [거리] 알약) ---------- */
 /* 턴 카드 아래 세로 배지 — 카드 박스·글자 없음 */
-/* 수평 정렬: 턴 카드의 교차로 화살표(.tc-svg) 중심선과 같은 수직선!
-   .turn-card padding-left 10 + .tc-diagram padding-left 5 + .tc-svg 폭 102/2 = 66px 중심 → margin-left = 66 - 48(배지 절반) = 18px
+/* 수평 정렬(v32): 턴 카드의 교차로 화살표(.tc-svg) 중심선과 같은 수직선!
+   .turn-card padding-left 6 + .tc-diagram padding-left 3 + .tc-svg 폭 56/2 = 37px 중심 → margin-left = 37 - 35(배지 절반) = 2px
    (구간단속의 오른쪽 다크 박스는 표지판 오른쪽에 절대 배치라 정렬에 영향 없음) */
 .cam-warn {
-  position: relative; align-self: flex-start; margin-left: 18px; width: 96px;
+  position: relative; align-self: flex-start; margin-left: 2px; width: 70px;
   display: flex; align-items: center;
   padding: 0; border: none; border-radius: 0; background: transparent;
   box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-.cam-warn-sign { width: 96px; display: flex; flex-direction: column; align-items: center; }
+.cam-warn-sign { width: 70px; display: flex; flex-direction: column; align-items: center; }
 .cam-warn-circle {
-  position: relative; width: 96px; height: 96px; box-sizing: border-box; border-radius: 50%;
-  background: #fff; border: 9px solid #e6152a;
+  position: relative; width: 70px; height: 70px; box-sizing: border-box; border-radius: 50%;
+  background: #fff; border: 7px solid #e6152a;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   padding-top: 0;
-  box-shadow: 0 0 0 2.5px rgba(255, 255, 255, .96), 0 0 14px 2px rgba(255, 255, 255, .38), 0 4px 14px rgba(0, 0, 0, .5);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, .96), 0 0 10px 1.5px rgba(255, 255, 255, .38), 0 3px 10px rgba(0, 0, 0, .5);
 }
 /* 카메라 아이콘(또는 '구간' 글자)은 상단에 절대 배치 → 제한속도 숫자만 남아 원 정중앙에 정확히 온다
-   (position:absolute 기준은 테두리 안쪽 padding box, 원 안쪽 지름 78px) */
-.cam-warn-ic { position: absolute; top: 3px; left: 50%; transform: translateX(-50%); display: block; width: 24px; height: auto; fill: #0b0b0b; }
+   (position:absolute 기준은 테두리 안쪽 padding box, 원 안쪽 지름 56px) */
+.cam-warn-ic { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); display: block; width: 17px; height: auto; fill: #0b0b0b; }
 /* 구간단속: 카메라 아이콘 대신 원 안쪽 위 '구간' 글자 (IMG_2889/2890) */
 .cam-warn-kind {
-  display: none; position: absolute; top: 5px; left: 50%; transform: translateX(-50%);
-  font-size: 17px; font-weight: 800; line-height: 1; letter-spacing: -0.6px;
+  display: none; position: absolute; top: 3px; left: 50%; transform: translateX(-50%);
+  font-size: 12px; font-weight: 800; line-height: 1; letter-spacing: -0.5px;
   color: #0b0b0b;
 }
 .cam-warn.section .cam-warn-ic { display: none; }
 .cam-warn.section .cam-warn-kind { display: block; }
 .cam-warn-lim {
-  display: block; font-size: 47px; font-weight: 800; line-height: 1; letter-spacing: -1.8px;
+  display: block; font-size: 34px; font-weight: 800; line-height: 1; letter-spacing: -1.3px;
   color: #0b0b0b; font-variant-numeric: tabular-nums;
 }
 /* 100·110 등 3자리 제한속도는 원 테두리에 닿지 않게 살짝 작게 자동 맞춤 */
-.cam-warn-lim.three { font-size: 39px; letter-spacing: -2.2px; }
+.cam-warn-lim.three { font-size: 28px; letter-spacing: -1.6px; }
 .cam-warn-plate {
-  position: relative; z-index: 1; margin-top: -15px; min-width: 88px;
+  position: relative; z-index: 1; margin-top: -11px; min-width: 64px;
   display: flex; flex-direction: column; align-items: stretch;
 }
 .cam-warn-dist {
-  box-sizing: border-box; width: 100%; padding: 4px 12px; border-radius: 10px;
+  box-sizing: border-box; width: 100%; padding: 3px 8px; border-radius: 8px;
   background: #e6152a; color: #fff; text-align: center;
-  font-size: 22px; font-weight: 700; line-height: 1.15; letter-spacing: -0.4px;
+  font-size: 16px; font-weight: 700; line-height: 1.15; letter-spacing: -0.3px;
   font-variant-numeric: tabular-nums; white-space: nowrap;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, .45);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .45);
 }
 /* 구간단속 전용: 표지판 바로 오른쪽에 붙는 콤팩트 다크 카드 (평균속도 / 남은시간, 턴 카드와 같은 톤) */
 .cam-warn-side {
-  display: none; position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%);
-  box-sizing: border-box; width: 104px; padding: 8px 12px 9px;
+  display: none; position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%);
+  box-sizing: border-box; width: 80px; padding: 6px 9px 7px;
   flex-direction: column; justify-content: center; gap: 0;
-  background: rgba(20, 25, 34, .92); border-radius: 14px;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .07);
+  background: rgba(20, 25, 34, .92); border-radius: 11px;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .07);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
   white-space: nowrap;
 }
 .cam-warn.section .cam-warn-side { display: flex; }
 .cw-row { display: flex; flex-direction: column; align-items: flex-start; }
-.cw-lbl { font-size: 12px; font-weight: 600; color: #fff; line-height: 1.2; letter-spacing: -0.1px; }
+.cw-lbl { font-size: 10px; font-weight: 600; color: #fff; line-height: 1.2; letter-spacing: -0.1px; }
 .cw-num {
-  display: block; font-size: 27px; font-weight: 800; line-height: 1.15; letter-spacing: -0.5px;
+  display: block; font-size: 20px; font-weight: 800; line-height: 1.15; letter-spacing: -0.4px;
   color: #ffff00; font-variant-numeric: tabular-nums;
 }
-.cw-div { height: 1px; background: rgba(255, 255, 255, .12); margin: 5px 0; }
+.cw-div { height: 1px; background: rgba(255, 255, 255, .12); margin: 3px 0; }
 /* 속도 초과 시 표지판만 빨간 발광 (모양·색은 그대로) */
 .cam-warn.over .cam-warn-circle {
   box-shadow: 0 0 0 2.5px #fff, 0 0 22px 4px rgba(255, 45, 32, .8), 0 4px 14px rgba(0, 0, 0, .5);
@@ -413,80 +415,82 @@ body.sb-collapsed .sidebar { display: none; }
 }
 
 /* ---------- 우측 중앙 세로 플로팅 컨트롤 ---------- */
+/* v32: 우측 컨트롤 바도 약 25% 축소(64→48px) — 왼쪽 사이드바·턴카드·하단바와 균형 */
 .right-bar {
-  position: fixed; right: 12px; top: 50%; transform: translateY(-50%); z-index: 490;
-  width: 64px; padding: 5px; border-radius: 32px; background: rgba(20, 25, 34, .9);
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  position: fixed; right: 10px; top: 50%; transform: translateY(-50%); z-index: 490;
+  width: 48px; padding: 4px; border-radius: 24px; background: rgba(20, 25, 34, .9);
+  display: flex; flex-direction: column; align-items: center; gap: 1px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .06);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 .rb-follow {
-  width: 54px; height: 68px; border-radius: 27px; border: none; background: rgba(255, 255, 255, .09);
+  width: 42px; height: 56px; border-radius: 21px; border: none; background: rgba(255, 255, 255, .09);
   color: #cfd8e6; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  font-size: 14px; font-weight: 600; line-height: 1.1; gap: 2px;
+  font-size: 11px; font-weight: 600; line-height: 1.1; gap: 1px;
 }
 .rb-follow.on { background: var(--blue); color: #fff; box-shadow: 0 0 16px rgba(29, 92, 255, .6); }
-.rb-follow .rb-arrow { font-size: 20px; line-height: 1; }
+.rb-follow .rb-arrow { font-size: 15px; line-height: 1; }
 .rb-btn {
-  width: 54px; height: 50px; border-radius: 20px; border: none; background: transparent;
-  color: #fff; font-size: 32px; font-weight: 500; line-height: 1; display: flex; align-items: center; justify-content: center;
+  width: 42px; height: 40px; border-radius: 16px; border: none; background: transparent;
+  color: #fff; font-size: 26px; font-weight: 500; line-height: 1; display: flex; align-items: center; justify-content: center;
 }
 .rb-btn:active, .rb-follow:active, .rb-loc:active { background: rgba(255, 255, 255, .13); }
 .rb-loc {
-  width: 54px; padding: 5px 0 1px; border-radius: 20px; border: none; background: transparent;
-  color: #e8eef7; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  width: 42px; padding: 4px 0 1px; border-radius: 16px; border: none; background: transparent;
+  color: #e8eef7; display: flex; flex-direction: column; align-items: center; gap: 1px;
 }
 .rb-target {
-  width: 44px; height: 44px; border-radius: 50%; background: var(--blue); color: #fff;
+  width: 34px; height: 34px; border-radius: 50%; background: var(--blue); color: #fff;
   display: flex; align-items: center; justify-content: center; box-shadow: 0 0 14px rgba(29, 92, 255, .6);
 }
-.rb-target .ic { width: 25px; height: 25px; stroke-width: 2.2; }
-.rb-loc-lbl { font-size: 11px; font-weight: 600; letter-spacing: -.2px; }
+.rb-target .ic { width: 19px; height: 19px; stroke-width: 2.2; }
+.rb-loc-lbl { font-size: 9px; font-weight: 600; letter-spacing: -.2px; }
 
 /* ---------- 하단 현재 도로명 알약 ---------- */
 .road-pill {
-  position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 475;
-  display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 16px; border-radius: 19px;
-  background: rgba(16, 20, 28, .9); color: #f2f6fc; font-size: 17px; font-weight: 600;
+  position: fixed; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 475;
+  display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 15px;
+  background: rgba(16, 20, 28, .9); color: #f2f6fc; font-size: 13px; font-weight: 600;
   box-shadow: 0 4px 16px rgba(0, 0, 0, .4), inset 0 0 0 1px rgba(255, 255, 255, .06);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); white-space: nowrap;
   max-width: 46vw; overflow: hidden; text-overflow: ellipsis;
 }
-.rp-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #dfe7f2; }
+.rp-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #dfe7f2; }
 
-/* ---------- 하단 슬림 가로 상태바 ---------- */
+/* ---------- 하단 슬림 가로 상태바 (v32: 56→42px) ---------- */
 .bottom-bar {
-  position: fixed; left: calc(var(--sb-w) + 8px); right: 10px; bottom: 10px; height: 56px; z-index: 490;
-  display: flex; align-items: center; gap: 20px; padding: 0 22px; border-radius: 18px;
+  position: fixed; left: calc(var(--sb-w) + 8px); right: 10px; bottom: 10px; height: 42px; z-index: 490;
+  display: flex; align-items: center; gap: 14px; padding: 0 16px; border-radius: 14px;
   background: var(--bar-bg); color: #eef3fa; white-space: nowrap; overflow: hidden;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .05);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
 }
-.bb-item { font-size: 21px; font-weight: 600; color: #dbe3ee; font-variant-numeric: tabular-nums; }
-.bb-arrive { display: flex; align-items: baseline; gap: 5px; }
-.bb-arrive b { font-size: 28px; font-weight: 700; color: #fff; letter-spacing: -.5px; }
-.bb-arrive small { font-size: 14px; font-weight: 500; color: #9daabd; }
+.bb-item { font-size: 15px; font-weight: 600; color: #dbe3ee; font-variant-numeric: tabular-nums; }
+.bb-arrive { display: flex; align-items: baseline; gap: 4px; }
+.bb-arrive b { font-size: 19px; font-weight: 700; color: #fff; letter-spacing: -.4px; }
+.bb-arrive small { font-size: 11px; font-weight: 500; color: #9daabd; }
 .bb-speed.over { color: #ff5347; text-shadow: 0 0 12px rgba(255, 45, 32, .65); } /* 하단 현재 속도 표시는 제거됨(호환용) */
 .bb-spacer { flex: 1; }
-.bb-dest { font-size: 21px; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
+.bb-dest { font-size: 15px; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
 
 /* ---------- 시뮬레이션 바 / 상태줄 ---------- */
 .sim-bar {
-  position: fixed; left: calc(var(--sb-w) + 8px); bottom: 76px; z-index: 495;
-  display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 14px;
-  background: rgba(12, 16, 23, .94); border: 1px solid rgba(56, 189, 248, .5); font-size: 16px; font-weight: 600;
+  position: fixed; left: calc(var(--sb-w) + 8px); bottom: 58px; z-index: 495;
+  display: flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 12px;
+  background: rgba(12, 16, 23, .94); border: 1px solid rgba(56, 189, 248, .5); font-size: 13px; font-weight: 600;
   color: #e8eef7;
 }
-.sim-bar button { height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .2); background: #1a2539; color: #fff; font-size: 16px; font-weight: 600; }
+.sim-bar button { height: 32px; padding: 0 9px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, .2); background: #1a2539; color: #fff; font-size: 13px; font-weight: 600; }
 .sim-bar button.warn { background: #b91c1c; border-color: #ff5a4f; }
 .sim-tag { color: #38bdf8; }
+/* v32: 우측 하단 상태 알약(카메라 N대 · 기준일 · 지도 표시 · GPS 추적 중) 화면에서 완전히 숨김 — 데이터 정보는 설정 → i 데이터 탭에 그대로 */
 .status-line {
-  position: fixed; right: 14px; bottom: 76px; z-index: 470; font-size: 12px; color: #e2e9f3;
+  display: none; position: fixed; right: 14px; bottom: 58px; z-index: 470; font-size: 12px; color: #e2e9f3;
   background: rgba(12, 16, 23, .72); padding: 4px 10px; border-radius: 10px; pointer-events: none;
   max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .status-line.error {
-  color: #ffe1de; background: rgba(120, 20, 16, .9); max-width: 74vw;
+  display: none; color: #ffe1de; background: rgba(120, 20, 16, .9); max-width: 74vw;
   box-shadow: 0 0 0 1px rgba(255, 120, 110, .55);
 }
 
@@ -614,11 +618,19 @@ body.sb-collapsed .sidebar { display: none; }
 .legend-swatch.t4 { background: #0284c7; }
 .legend-swatch.t3 { background: #94a3b8; width: 16px; height: 16px; border-radius: 50%; }
 
+/* v32: 상단 중앙 → 하단 중앙(도로명 알약 살짝 위) — 좌상단 턴 카드를 절대 가리지 않음 */
 .toast {
-  position: fixed; left: 50%; top: 14px; transform: translateX(-50%); z-index: 900;
-  padding: 12px 20px; border-radius: 14px; background: #1d4ed8; color: #fff; font-size: 18px; font-weight: 600;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, .5); max-width: calc(100vw - 24px);
+  position: fixed; left: 50%; top: auto; bottom: 96px; transform: translateX(-50%); z-index: 900;
+  padding: 10px 16px; border-radius: 12px; background: #1d4ed8; color: #fff; font-size: 16px; font-weight: 600;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .5); max-width: calc(100vw - var(--sb-w) - 48px);
+  text-align: center; white-space: normal; word-break: keep-all;
 }
+/* 🔊 음성 테스트 버튼 + 결과 한 줄 */
+.voice-test-row { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 8px; }
+.voice-test-row .btn-secondary { height: 42px; font-size: 15px; }
+.voice-test-msg { min-height: 17px; font-size: 12.5px; font-weight: 600; line-height: 1.35; color: #475569; word-break: keep-all; }
+.voice-test-msg.ok { color: #15803d; }
+.voice-test-msg.err { color: #dc2626; }
 
 /* ---------- 지도 마커 (네이버 지도 HTML 아이콘) ---------- */
 .pos-ico, .dest-ico, .cam-ico, .junc-ico { background: none !important; border: none !important; }
@@ -668,70 +680,73 @@ body.sb-collapsed .sidebar { display: none; }
 
 /* ---------- 모바일 세로 ---------- */
 @media (max-width: 760px), (orientation: portrait) and (max-width: 1024px) {
-  :root { --sb-w: 54px; }
-  .sidebar { padding: 6px 0 8px; }
-  .sb-collapse { width: 46px; height: 48px; border-radius: 13px; font-size: 10px; }
-  .sb-btn { width: 46px; padding: 6px 0 4px; font-size: 9px; }
-  .sb-btn .ic { width: 20px; height: 20px; }
-  .sb-sep { width: 28px; margin: 3px 0; }
-  .hud-left { top: 6px; left: calc(var(--sb-w) + 6px); width: auto; right: 64px; max-width: none; gap: 8px; }
-  .turn-card { width: 100%; padding: 16px 9px 9px; border-radius: 18px; }
-  .tc-head { gap: 6px; padding-bottom: 12px; }
-  .turn-arrow { width: 48px; height: 48px; font-size: 45px; }
-  .turn-dist { font-size: 60px; font-weight: 700; }
-  .turn-dist small { font-size: 30px; font-weight: 700; }
-  .turn-main { font-size: 20px; margin-top: 8px; }
-  .turn-main.long { font-size: 17px; }
-  .turn-sub { font-size: 16px; }
-  .tc-diagram { min-height: 98px; padding: 5px 8px 5px 4px; gap: 4px; border-radius: 12px; }
-  .tc-svg { width: 74px; }
-  .tc-svg svg { width: 72px; }
-  .tl-row { gap: 5px; }
-  .tl-row .tl-txt b { font-size: 18px; }
-  .tl-turn .tl-txt b { font-size: 18px; }
-  .tl-row .tl-txt span { font-size: 14px; }
-  .tl-x { width: 19px; height: 19px; font-size: 10px; }
-  .lane-bar { padding: 7px 10px; border-radius: 15px; }
-  .lane { padding: 0 6px; }
-  .lane svg { width: 18px; height: 30px; }
-  .cam-warn { width: 74px; margin-left: 13px; } /* 모바일: 9+4+74/2=50px 중심 - 37 = 13px */
-  .cam-warn-sign { width: 74px; }
-  .cam-warn-circle { width: 74px; height: 74px; border-width: 7px; }
-  .cam-warn-ic { width: 18px; top: 2px; }
-  .cam-warn-kind { font-size: 13px; top: 3px; }
-  .cam-warn-lim { font-size: 36px; letter-spacing: -1.4px; }
-  .cam-warn-lim.three { font-size: 30px; letter-spacing: -1.8px; }
-  .tl-badge { top: auto; bottom: 104px; right: 6px; padding: 7px 13px 7px 9px; gap: 9px; }
+  :root { --sb-w: 42px; }
+  .sidebar { padding: 5px 0 7px; }
+  .sb-collapse { width: 38px; height: 42px; border-radius: 11px; font-size: 9px; }
+  .sb-btn { width: 38px; padding: 5px 0 4px; font-size: 9px; }
+  .sb-btn .ic { width: 18px; height: 18px; }
+  .sb-sep { width: 22px; margin: 3px 0; }
+  .hud-left { top: 6px; left: calc(var(--sb-w) + 6px); width: auto; right: 56px; max-width: none; gap: 8px; }
+  .turn-card { width: 100%; padding: 8px 6px 6px; border-radius: 13px; }
+  .tc-head { gap: 4px; padding-bottom: 6px; }
+  .turn-arrow { width: 26px; height: 26px; font-size: 22px; }
+  .turn-arrow svg { width: 24px; height: 24px; }
+  .turn-dist { font-size: 34px; font-weight: 700; }
+  .turn-dist small { font-size: 17px; font-weight: 700; }
+  .turn-main { font-size: 12.5px; margin-top: 4px; }
+  .turn-main.long { font-size: 11px; }
+  .turn-sub { font-size: 10px; }
+  .tc-diagram { min-height: 54px; padding: 3px 5px 3px 3px; gap: 4px; border-radius: 9px; }
+  .tc-svg { width: 52px; }
+  .tc-svg svg { width: 50px; }
+  .tl-row { gap: 4px; }
+  .tl-row .tl-txt b { font-size: 12px; }
+  .tl-turn .tl-txt b { font-size: 12px; }
+  .tl-row .tl-txt span { font-size: 10px; }
+  .tl-x { width: 12px; height: 12px; font-size: 7px; }
+  .lane-bar { padding: 5px 8px; border-radius: 12px; }
+  .lane { padding: 0 5px; }
+  .lane svg { width: 16px; height: 26px; }
+  .cam-warn { width: 62px; margin-left: 4px; } /* 모바일: 6+3+52/2=35px 중심 - 31 = 4px */
+  .cam-warn-sign { width: 62px; }
+  .cam-warn-circle { width: 62px; height: 62px; border-width: 6px; }
+  .cam-warn-ic { width: 15px; top: 2px; }
+  .cam-warn-kind { font-size: 11px; top: 3px; }
+  .cam-warn-lim { font-size: 30px; letter-spacing: -1.2px; }
+  .cam-warn-lim.three { font-size: 25px; letter-spacing: -1.4px; }
+  .tl-badge { top: auto; bottom: 88px; right: 6px; padding: 6px 11px 6px 8px; gap: 8px; }
   .tl-lamps { gap: 6px; }
-  .tl-lamp { width: 24px; height: 24px; }
-  .tl-sec { font-size: 34px; }
-  .tl-unit { font-size: 13px; }
+  .tl-lamp { width: 22px; height: 22px; }
+  .tl-sec { font-size: 30px; }
+  .tl-unit { font-size: 12px; }
   .tl-name { font-size: 10px; max-width: 96px; }
-  .cam-warn-plate { margin-top: -11px; min-width: 68px; }
-  .cam-warn-dist { font-size: 16px; padding: 3px 8px; border-radius: 8px; }
-  .cam-warn-side { left: calc(100% + 6px); width: 86px; padding: 6px 9px 7px; border-radius: 11px; }
-  .cw-lbl { font-size: 10px; }
-  .cw-num { font-size: 20px; }
-  .cw-div { margin: 3px 0; }
+  .cam-warn-plate { margin-top: -10px; min-width: 58px; }
+  .cam-warn-dist { font-size: 14px; padding: 2px 7px; border-radius: 7px; }
+  .cam-warn-side { left: calc(100% + 5px); width: 74px; padding: 5px 8px 6px; border-radius: 10px; }
+  .cw-lbl { font-size: 9px; }
+  .cw-num { font-size: 18px; }
+  .cw-div { margin: 2px 0; }
   .overspeed-label { left: 50%; right: auto; transform: translateX(-50%); top: 8px; font-size: 15px; padding: 6px 12px; max-width: calc(100vw - var(--sb-w) - 16px); white-space: normal; text-align: center; flex-wrap: wrap; }
-  .right-bar { right: 6px; width: 52px; padding: 4px; border-radius: 26px; }
-  .rb-follow { width: 44px; height: 54px; border-radius: 22px; font-size: 12px; }
-  .rb-follow .rb-arrow { font-size: 16px; }
-  .rb-btn { width: 44px; height: 40px; font-size: 26px; border-radius: 16px; }
-  .rb-loc { width: 44px; }
-  .rb-target { width: 36px; height: 36px; }
-  .rb-target .ic { width: 20px; height: 20px; }
-  .rb-loc-lbl { font-size: 9px; }
-  .bottom-bar { left: calc(var(--sb-w) + 6px); right: 6px; height: 46px; padding: 0 10px; gap: 8px; border-radius: 14px; }
-  .bb-item { font-size: 13px; }
-  .bb-arrive b { font-size: 18px; }
-  .bb-arrive small { font-size: 11px; }
-  .bb-dest { font-size: 14px; max-width: 28vw; }
-  .road-pill { bottom: 60px; height: 30px; font-size: 13px; padding: 0 11px; }
-  .sim-bar { left: calc(var(--sb-w) + 6px); bottom: 62px; font-size: 13px; gap: 4px; padding: 5px 7px; flex-wrap: wrap; max-width: calc(100vw - var(--sb-w) - 12px); }
-  .sim-bar button { height: 36px; padding: 0 9px; font-size: 14px; }
+  .right-bar { right: 6px; width: 42px; padding: 3px; border-radius: 21px; }
+  .rb-follow { width: 36px; height: 46px; border-radius: 18px; font-size: 10px; }
+  .rb-follow .rb-arrow { font-size: 13px; }
+  .rb-btn { width: 36px; height: 34px; font-size: 22px; border-radius: 14px; }
+  .rb-loc { width: 36px; padding: 3px 0 1px; }
+  .rb-target { width: 28px; height: 28px; }
+  .rb-target .ic { width: 16px; height: 16px; }
+  .rb-loc-lbl { font-size: 8px; }
+  .bottom-bar { left: calc(var(--sb-w) + 6px); right: 6px; height: 36px; padding: 0 9px; gap: 7px; border-radius: 12px; }
+  .bb-item { font-size: 12px; }
+  .bb-arrive { gap: 3px; }
+  .bb-arrive b { font-size: 15px; }
+  .bb-arrive small { font-size: 9.5px; }
+  .bb-dest { font-size: 12.5px; max-width: 28vw; }
+  .road-pill { bottom: 52px; height: 26px; font-size: 11.5px; padding: 0 10px; }
+  .sim-bar { left: calc(var(--sb-w) + 6px); bottom: 52px; font-size: 12px; gap: 4px; padding: 4px 7px; flex-wrap: wrap; max-width: calc(100vw - var(--sb-w) - 12px); }
+  .sim-bar button { height: 30px; padding: 0 8px; font-size: 12px; }
   .status-line { display: none; }
-  .start-search { top: 8px; left: calc(var(--sb-w) + 6px); right: 64px; transform: none; width: auto; padding: 12px 12px 10px; border-radius: 18px; }
+  .toast { bottom: 86px; font-size: 14px; padding: 8px 13px; max-width: calc(100vw - var(--sb-w) - 16px); }
+  .start-search { top: 8px; left: calc(var(--sb-w) + 6px); right: 56px; transform: none; width: auto; padding: 12px 12px 10px; border-radius: 18px; }
   .ss-title { font-size: 16px; padding-bottom: 8px; }
   #ssInput { height: 44px; font-size: 17px; }
   .ss-btn { height: 42px; padding: 0 14px; font-size: 15px; }

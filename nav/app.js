@@ -66,6 +66,7 @@
     route: null, progress: 0, navActive: false, destination: null,
     voiceOn: true, camShow: true,
     audioCtx: null, audioUnlocked: false, clipPool: null, curClip: null,
+    lastAudioErr: '', autoBlockToastShown: false, autoBlockBound: false, ttsBroken: false,
     voice: { prio: 0, until: 0, speaking: false, lastOver: 0, curName: '', seq: 0, startGuardUntil: 0, lastSpokenAt: 0 },
     parkSeq: 0, parkItems: [],
     chargeSeq: 0, chargeItems: [],
@@ -827,14 +828,28 @@
 
   /* ---------------- 오디오 · 음성 (ko-kr-assistant-3 내장 MP3 + speechSynthesis 보조) ---------------- */
   // 내장 내비 안내 MP3 클립 (nav/audio/*.mp3 · 1번 목소리 ko-kr-assistant-3 밝은 여성)
-  const CLIP_NAMES = ['start', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'straight',
+  const CLIP_NAMES = ['start', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'roundabout', 'straight',
     'cam_speed', 'cam_section', 'overspeed', 'arrive', 'sim_start'];
   // 4단계 우선순위 (숫자가 작을수록 높음) — P1 단속·안전 | P2 도착·임박 회전(≤120m) | P3 사전 안내(>120m)·출발 | P4 직진·시뮬 시작
   const CLIP_PRIO = {
     overspeed: 1, cam_speed: 1, cam_section: 1,
-    arrive: 2, left: 2, right: 2, uturn: 2, slight_left: 2, slight_right: 2,
+    arrive: 2, left: 2, right: 2, uturn: 2, slight_left: 2, slight_right: 2, roundabout: 2,
     start: 3, straight: 4, sim_start: 4
   };
+  // 회전별 MP3 폴백 클립 — ko TTS 음성이 없는 기기(테슬라)나 speak() 실패 시 이 클립으로 재생
+  function maneuverClip(next, desc) {
+    const mod = (next && next.modifier) || '';
+    if (desc && desc.kind === 'arrive') return 'arrive';
+    if (mod === 'uturn' || (desc && desc.verb === '유턴')) return 'uturn';
+    if ((next && next.type) === 'roundabout') return 'roundabout';
+    if (mod === 'left') return 'left';
+    if (mod === 'right') return 'right';
+    if (mod === 'slight left') return 'slight_left';
+    if (mod === 'slight right') return 'slight_right';
+    if (mod.indexOf('left') >= 0) return 'left';
+    if (mod.indexOf('right') >= 0) return 'right';
+    return 'straight';
+  }
   const OVERSPEED_COOLDOWN_MS = 7000; // 같은 overspeed 연속 스팸 방지 쿨타임
   const MINOR_GAP_MS = 3000; // P4(자잘한 완만한 커브)는 직전 안내 후 이 시간 이상 조용할 때만
 
@@ -852,37 +867,74 @@
     } catch (e) { /* noop */ }
   }
 
+  // ko 음성(TTS) 사용 가능 여부 — 테슬라 리눅스 크로미움처럼 ko 음성이 0개면 즉시 false → MP3 폴백
+  function ttsKoAvailable() {
+    if (!('speechSynthesis' in window)) return false;
+    try {
+      const vs = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
+      for (let i = 0; i < vs.length; i++) if (/^ko([-_]|$)/i.test(vs[i].lang || '')) return true;
+    } catch (e) { /* noop */ }
+    return false;
+  }
+
+  function recordAudioErr(err) {
+    const nm = (err && err.name) || 'Error';
+    const msg = (err && err.message) || (err == null ? 'unknown' : String(err));
+    S.lastAudioErr = nm + ': ' + msg;
+    return S.lastAudioErr;
+  }
+
+  // 자동재생 차단(NotAllowedError) → "화면 한 번 터치" 안내 1회 + 첫 터치에서 잠금 해제
+  function notifyAudioBlocked() {
+    S.audioUnlocked = false;
+    if (S.autoBlockToastShown) return;
+    S.autoBlockToastShown = true;
+    toast('🔊 소리를 켜려면 화면을 한 번 터치하세요', 6000);
+    if (!S.autoBlockBound) {
+      S.autoBlockBound = true;
+      const onTap = () => {
+        document.removeEventListener('pointerdown', onTap, true);
+        document.removeEventListener('keydown', onTap, true);
+        S.audioUnlocked = false;
+        unlockAudio();
+      };
+      document.addEventListener('pointerdown', onTap, true);
+      document.addEventListener('keydown', onTap, true);
+    }
+  }
+
   function unlockAudio() {
     if (S.audioUnlocked) return;
+    S.audioUnlocked = true;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC && !S.audioCtx) S.audioCtx = new AC();
       if (S.audioCtx && S.audioCtx.state === 'suspended') { const r = S.audioCtx.resume(); if (r && r.catch) r.catch(() => { }); }
-      if ('speechSynthesis' in window) {
-        const u = new SpeechSynthesisUtterance(' ');
-        u.lang = 'ko-KR'; u.volume = 0;
-        speechSynthesis.speak(u);
-      }
-      // iOS Safari · 테슬라 자동재생 정책: 첫 사용자 탭에서 내장 MP3 클립 요소들을 무음으로 한 번 재생해 잠금을 풀어 둔다
+    } catch (e) { recordAudioErr(e); }
+    // iOS Safari · 테슬라 자동재생 정책: 첫 사용자 탭에서 내장 MP3 클립 요소들을 volume=0 으로 한 번씩
+    // play() → pause() → currentTime=0 한 뒤 반드시 volume=1 로 복원해 잠금을 풀어 둔다
+    try {
       preloadClips();
-      if (S.clipPool) {
-        for (let i = 0; i < CLIP_NAMES.length; i++) {
-          const a = S.clipPool[CLIP_NAMES[i]];
-          if (!a || a === S.curClip) continue;
-          try {
-            a.muted = true;
-            const p = a.play();
-            const reset = () => {
+      for (let i = 0; i < CLIP_NAMES.length; i++) {
+        const a = S.clipPool && S.clipPool[CLIP_NAMES[i]];
+        if (!a || a === S.curClip) continue;
+        try {
+          a.volume = 0;
+          const p = a.play();
+          const reset = () => {
+            try { if (S.curClip !== a) { a.pause(); a.currentTime = 0; } } catch (e) { /* noop */ }
+            try { a.volume = 1; } catch (e) { /* noop */ }
+          };
+          if (p && typeof p.then === 'function') {
+            p.then(reset).catch((err) => {
               try { if (S.curClip !== a) { a.pause(); a.currentTime = 0; } } catch (e) { /* noop */ }
-              try { a.muted = false; } catch (e) { /* noop */ }
-            };
-            if (p && typeof p.then === 'function') p.then(reset).catch(() => { try { a.muted = false; } catch (e) { /* noop */ } });
-            else reset();
-          } catch (e) { try { a.muted = false; } catch (e2) { /* noop */ } }
-        }
+              try { a.volume = 1; } catch (e) { /* noop */ }
+              if (err && err.name === 'NotAllowedError') recordAudioErr(err);
+            });
+          } else reset();
+        } catch (e) { try { a.volume = 1; } catch (e2) { /* noop */ } recordAudioErr(e); }
       }
-      S.audioUnlocked = true;
-    } catch (e) { /* noop */ }
+    } catch (e) { recordAudioErr(e); }
   }
 
   // 지금 소리가 재생 중인지 (MP3 또는 speechSynthesis)
@@ -930,35 +982,56 @@
       try { if (S.curClip && S.curClip !== a) { S.curClip.onended = null; S.curClip.pause(); S.curClip.currentTime = 0; } } catch (e) { /* noop */ }
       if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* noop */ } }
       try { a.onended = null; a.pause(); a.currentTime = 0; } catch (e) { /* noop */ }
-      a.muted = false;
+      a.muted = false; a.volume = 1;
       S.curClip = a;
       v.prio = prio; v.speaking = false; v.curName = name; v.lastSpokenAt = now;
       if (name === 'overspeed') v.lastOver = now;
       let dur = 0;
       try { if (isFinite(a.duration) && a.duration > 0) dur = a.duration * 1000; } catch (e) { /* noop */ }
       v.until = now + (dur > 0 ? dur + 250 : 3000);
+      let failReported = false;
+      // 재생 실패(자동재생 차단 NotAllowedError 등)를 삼키지 않고 S.lastAudioErr 에 기록
+      const fail = (err) => {
+        recordAudioErr(err);
+        if (err && err.name === 'NotAllowedError') notifyAudioBlocked();
+        if (v.seq === my && S.curClip === a) { S.curClip = null; v.prio = 0; v.until = 0; v.curName = ''; }
+        if (!failReported && typeof o.onError === 'function') { failReported = true; try { o.onError(err); } catch (e) { /* noop */ } }
+      };
       a.onended = () => {
         if (v.seq === my && S.curClip === a) { S.curClip = null; v.prio = 0; v.until = 0; v.curName = ''; }
+        if (typeof o.onEnd === 'function') { try { o.onEnd(); } catch (e) { /* noop */ } }
       };
       const p = a.play();
-      if (p && typeof p.catch === 'function') p.catch(() => {
-        if (v.seq === my && S.curClip === a) { S.curClip = null; v.prio = 0; v.until = 0; v.curName = ''; }
-      });
+      if (p && typeof p.then === 'function') {
+        p.then(() => { if (typeof o.onStart === 'function') { try { o.onStart(); } catch (e) { /* noop */ } } }).catch(fail);
+      } else if (typeof o.onStart === 'function') { try { o.onStart(); } catch (e) { /* noop */ } }
       return true;
-    } catch (e) { return false; }
+    } catch (e) { recordAudioErr(e); return false; }
   }
 
   // 동적 문장(상가명 포함 · 갈림길·합류 등) 보조: speechSynthesis — playClip과 같은 우선순위 큐에 참여
   // opts: 숫자(우선순위) 또는 { prio, force }
+  // 동적 문장(상가명 포함 · 갈림길·합류 등) 보조: speechSynthesis — ko 음성이 없으면(테슬라 등) 확실한 내장 MP3 로 자동 폴백
+  // opts: 숫자(우선순위) 또는 { prio, force, fallbackClip, onend }
   function speak(text, opts) {
     const o = (typeof opts === 'number') ? { prio: opts } : (opts || {});
     if (!S.voiceOn && !o.force) return false;
-    if (!S.audioUnlocked) return false;
-    if (!('speechSynthesis' in window)) return false;
     if (!text) return false;
     const prio = o.prio || 3;
     const v = S.voice, now = performance.now();
+    const fbClip = o.fallbackClip || null;
+    let fell = false;
+    const doFallback = () => {
+      if (fell || !fbClip) return;
+      fell = true;
+      if (S.voiceOn || o.force) playClip(fbClip, { prio: prio, force: !!o.fallbackForce });
+    };
     if (!o.force && voiceBusy() && v.prio && v.prio <= prio) return false;
+    if (!S.audioUnlocked || !('speechSynthesis' in window) || S.ttsBroken || !ttsKoAvailable()) {
+      // 테슬라 리눅스 크로미움: ko 음성 0개 → speechSynthesis 무음 대신 MP3 폴백
+      doFallback();
+      return false;
+    }
     try {
       v.seq++;
       const my = v.seq;
@@ -967,29 +1040,62 @@
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'ko-KR'; u.rate = 1.05; u.pitch = 1; u.volume = 1;
       const vs = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
-      const ko = vs.find((x) => /^ko/i.test(x.lang || ''));
+      const ko = vs.find((x) => /^ko([-_]|$)/i.test(x.lang || ''));
       if (ko) u.voice = ko;
       v.prio = prio; v.speaking = true; v.curName = 'speech'; v.lastSpokenAt = now;
       v.until = now + Math.max(1800, String(text).length * 190);
-      const fin = () => { if (v.seq === my) { v.speaking = false; v.prio = 0; v.until = 0; v.curName = ''; } if (typeof o.onend === 'function') { try { o.onend(); } catch (e) { /* noop */ } } };
-      u.onend = fin; u.onerror = fin;
+      let started = false, finished = false, wd = 0;
+      const fin = (err) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(wd);
+        const superseded = v.seq !== my;
+        if (!superseded) { v.speaking = false; v.prio = 0; v.until = 0; v.curName = ''; }
+        if (err) {
+          if (err.name !== 'interrupted' && err.name !== 'canceled') S.ttsBroken = true;
+          recordAudioErr(err);
+        }
+        if (typeof o.onend === 'function') { try { o.onend(); } catch (e) { /* noop */ } }
+        if (err && !superseded) doFallback();
+      };
+      // 워치독: 700ms 안에 onstart 가 안 오면 speechSynthesis 가 조용϶ 실패한 것 → MP3 폴백
+      wd = setTimeout(() => {
+        if (started || finished) return;
+        if (v.seq !== my) { finished = true; return; }
+        S.ttsBroken = true;
+        try { speechSynthesis.cancel(); } catch (e) { /* noop */ }
+        fin({ name: 'SpeechTimeout', message: 'ko TTS 응답 없음' });
+      }, 700);
+      u.onstart = () => { started = true; };
+      u.onend = () => fin(null);
+      u.onerror = (e) => fin({ name: (e && e.error) || 'SpeechError', message: 'speechSynthesis error' });
       speechSynthesis.speak(u);
       return true;
-    } catch (e) { return false; }
+    } catch (e) {
+      recordAudioErr(e);
+      S.ttsBroken = true;
+      doFallback();
+      return false;
+    }
   }
 
-  // 출발 안내: "목적지까지 N분 소요됩니다." 짧게 1회 (긴 "경로 안내를 시작합니다…" 멘트 대체)
+  // 출발 안내: 내장 MP3 start.mp3("경로를 안내합니다.") — speechSynthesis 는 테슬라에서 소리가 안 나와 사용하지 않음
   // 이 멘트는 끝까지 재생(P1 단속·과속 경고만 끊을 수 있음). 재생 중 겹치는 첫 회전 안내는 생략.
-  // 멘트가 끝나거나(onend) 예상 길이(+여유)가 지나면 startGuardUntil 해제.
+  // 멘트가 끝나거나(onended) 예상 길이(+여유)가 지나면 startGuardUntil 해제.
   function announceStartVoice(route) {
     const v = S.voice;
-    const dur = route && route.duration;
-    if (!(dur > 0)) { v.startGuardUntil = 0; return false; }
-    const mins = Math.max(1, Math.round(dur / 60));
-    const text = '목적지까지 ' + mins + '분 소요됩니다.';
-    v.startGuardUntil = performance.now() + Math.max(2500, text.length * 190 + 800);
-    const ok = speak(text, { prio: 3, onend: () => { v.startGuardUntil = 0; } });
-    if (!ok) v.startGuardUntil = 0;
+    const ok = playClip('start', { prio: 3 });
+    if (!ok) { v.startGuardUntil = 0; return false; }
+    let dur = 0;
+    try { const a = S.clipPool && S.clipPool.start; if (a && isFinite(a.duration) && a.duration > 0) dur = a.duration * 1000; } catch (e) { /* noop */ }
+    v.startGuardUntil = performance.now() + (dur > 0 ? dur + 500 : 2600);
+    try {
+      const a = S.clipPool && S.clipPool.start;
+      if (a && a === S.curClip) {
+        const prev = a.onended;
+        a.onended = () => { if (prev) prev(); v.startGuardUntil = 0; };
+      }
+    } catch (e) { /* noop */ }
     return ok;
   }
 
@@ -1017,6 +1123,24 @@
     clearTimeout(S.ss.timer);
   }
 
+  /* ---------------- 턴 카드 화살표 인라인 SVG (v32) ----------------
+     테슬라 리눅스 크로미움은 ↰ ↱ ↖ ↗ ↶ ◎ 같은 유니코드 화살표를 빈 네모(□ tofu)로 그린다.
+     IMG_2892 실차 사진에서 210m 왼쪽 파란 □ 사고의 원인 → 전부 인라인 SVG 로 교체. */
+  const TURN_ARROW_SVG = {
+    straight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5"/></svg>',
+    left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 21 V12 Q15.5 7 10.5 7 H5"/><path d="M9 3 L5 7 L9 11"/></svg>',
+    right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 21 V12 Q8.5 7 13.5 7 H19"/><path d="M15 3 L19 7 L15 11"/></svg>',
+    slight_left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21 V15.5 L7 6.5"/><path d="M7 12 V6.5 H12.5"/></svg>',
+    slight_right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21 V15.5 L17 6.5"/><path d="M11.5 6.5 H17 V12"/></svg>',
+    uturn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21 V10 Q8 4.5 12 4.5 Q16 4.5 16 10 V17"/><path d="M12 13.5 L16 17.5 L20 13.5"/></svg>',
+    roundabout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19.2 12 A7.2 7.2 0 1 1 14.4 5"/><path d="M11.4 1.9 L14.4 5 L11.4 8.1"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>',
+    arrive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none"/></svg>'
+  };
+  function setTurnArrow(key) {
+    const el = $('turnArrow');
+    if (el) el.innerHTML = TURN_ARROW_SVG[key] || TURN_ARROW_SVG.straight;
+  }
+
   /* ---------------- 경로 계산 · 해석 ---------------- */
   function describeManeuver(m) {
     const mod = m.modifier || 'straight';
@@ -1026,31 +1150,31 @@
     const turn = mod === 'left' ? '좌회전' : mod === 'right' ? '우회전' :
       mod === 'slight left' ? '좌회전' : mod === 'slight right' ? '우회전' :
         mod === 'uturn' ? '유턴' : mod === 'straight' ? '직진' : '회전';
-    const arrow = { left: '↰', right: '↱', 'slight left': '↖', 'slight right': '↗', uturn: '↶', straight: '↑' }[mod] || '↑';
+    const arrowKey = { left: 'left', right: 'right', 'slight left': 'slight_left', 'slight right': 'slight_right', uturn: 'uturn', straight: 'straight' }[mod] || 'straight';
     switch (m.type) {
       case 'turn':
       case 'end of road':
-        if (mod === 'straight') return { kind: 'straight', arrow: '↑', verb: '직진', side: null };
-        return { kind: 'turn', arrow: arrow, verb: turn, side: side };
+        if (mod === 'straight') return { kind: 'straight', arrowKey: 'straight', verb: '직진', side: null };
+        return { kind: 'turn', arrowKey: arrowKey, verb: turn, side: side };
       case 'continue':
-        if (mod === 'left' || mod === 'right') return { kind: 'turn', arrow: arrow, verb: turn, side: side };
-        return { kind: 'straight', arrow: '↑', verb: '직진', side: null };
+        if (mod === 'left' || mod === 'right') return { kind: 'turn', arrowKey: arrowKey, verb: turn, side: side };
+        return { kind: 'straight', arrowKey: 'straight', verb: '직진', side: null };
       case 'new name':
-        return { kind: 'straight', arrow: '↑', verb: '직진', side: null };
+        return { kind: 'straight', arrowKey: 'straight', verb: '직진', side: null };
       case 'fork':
-        return { kind: 'turn', arrow: arrow, verb: sideWord + ' 갈림길', side: side };
+        return { kind: 'turn', arrowKey: arrowKey, verb: sideWord + ' 갈림길', side: side };
       case 'merge':
-        return { kind: 'turn', arrow: mod.indexOf('left') >= 0 ? '↖' : '↗', verb: sideWord + ' 합류', side: side };
+        return { kind: 'turn', arrowKey: mod.indexOf('left') >= 0 ? 'slight_left' : 'slight_right', verb: sideWord + ' 합류', side: side };
       case 'on ramp':
-        return { kind: 'turn', arrow: mod.indexOf('left') >= 0 ? '↖' : '↗', verb: sideWord + ' 진입로', side: side };
+        return { kind: 'turn', arrowKey: mod.indexOf('left') >= 0 ? 'slight_left' : 'slight_right', verb: sideWord + ' 진입로', side: side };
       case 'off ramp':
-        return { kind: 'turn', arrow: mod.indexOf('left') >= 0 ? '↖' : '↗', verb: sideWord + ' 출구', side: side };
+        return { kind: 'turn', arrowKey: mod.indexOf('left') >= 0 ? 'slight_left' : 'slight_right', verb: sideWord + ' 출구', side: side };
       case 'roundabout':
-        return { kind: 'turn', arrow: '↻', verb: '회전교차로' + (m.exit ? ' ' + m.exit + '번째 출구' : ''), side: null };
+        return { kind: 'turn', arrowKey: 'roundabout', verb: '회전교차로' + (m.exit ? ' ' + m.exit + '번째 출구' : ''), side: null };
       case 'arrive':
-        return { kind: 'arrive', arrow: '◎', verb: '목적지', side: null };
+        return { kind: 'arrive', arrowKey: 'arrive', verb: '목적지', side: null };
       default:
-        return { kind: 'turn', arrow: arrow, verb: turn, side: side };
+        return { kind: 'turn', arrowKey: arrowKey, verb: turn, side: side };
     }
   }
 
@@ -1919,7 +2043,7 @@
     const next = findNextManeuver(S.progress);
     if (!next) {
       hideLaneBar();
-      $('turnArrow').textContent = '◎';
+      setTurnArrow('arrive');
       $('turnMain').textContent = '목적지에 도착했습니다';
       $('turnSub').textContent = S.destination ? shortDestName(S.destination) : '';
       $('turnDistNum').textContent = '0';
@@ -1957,7 +2081,7 @@
     }
     // 지나칠 교차로: 가까운 3곳까지, 목록은 먼 곳(위) → 가까운 곳(아래) 순
     const shown = ahead.slice(0, 3).reverse();
-    $('turnArrow').textContent = desc.arrow;
+    setTurnArrow(desc.arrowKey);
     $('turnMain').textContent = main;
     $('turnMain').classList.toggle('long', main.length > 22);
     $('turnSub').textContent = sub;
@@ -2014,9 +2138,11 @@
     // 계속 직진 · 도로명만 바뀌는 직진 이어가기는 음성 생략 (화면 표시는 유지)
     if (desc.kind === 'straight') return;
     // 상가명이 없는 방향 전환·유턴·큰 분기는 내장 MP3 (우선순위 큐 적용)
+    const fbClip = maneuverClip(next, desc);
     if (!sh) {
       let clip = null;
       if (desc.verb === '유턴' || mod === 'uturn') clip = 'uturn';
+      else if ((next && next.type) === 'roundabout') clip = 'roundabout';
       else if (mod === 'left') clip = 'left';
       else if (mod === 'right') clip = 'right';
       else if (mod === 'slight left') clip = 'slight_left';
@@ -2027,7 +2153,7 @@
         return;
       }
     }
-    // 상가명이 들어간 동적 문장 · 갈림길·합류·진입로·회전교차로: speechSynthesis 보조 (같은 우선순위 큐에 참여)
+    // 상가명이 들어간 동적 문장 · 갈림길·합류·진입로: speechSynthesis 보조 → ko 음성 없음/실패 시 fbClip MP3 로 자동 폴백
     let phrase;
     if (sh) {
       const spot = shopSpot(sh);
@@ -2041,8 +2167,8 @@
     } else {
       phrase = near ? blockManeuverText(desc, k).voice + '입니다.' : lead + blockManeuverText(desc, k).voice + '입니다.';
     }
-    if (isSlight) playMinorVoice(() => speak(phrase, 4));
-    else speak(phrase, turnPrio);
+    if (isSlight) playMinorVoice(() => speak(phrase, { prio: 4, fallbackClip: fbClip }));
+    else speak(phrase, { prio: turnPrio, fallbackClip: fbClip });
   }
 
   /* ---------------- 카메라 경고 ---------------- */
@@ -2700,6 +2826,32 @@
     t.textContent = S.voiceOn ? 'ON' : 'OFF';
     t.classList.toggle('on', S.voiceOn);
     if (!S.voiceOn) stopVoice();
+  }
+
+  // 🔊 음성 테스트 버튼 — right.mp3를 바로 재생하고 성공/실패 사유를 버튼 아래 한 줄로 표시
+  function voiceTest() {
+    const msg = $('testVoiceMsg');
+    const show = (t, cls) => {
+      if (!msg) return;
+      msg.textContent = t;
+      msg.className = 'voice-test-msg' + (cls ? ' ' + cls : '');
+    };
+    unlockAudio();
+    S.lastAudioErr = '';
+    if (!S.voiceOn) show('음성 안내가 꺼져 있어 강제로 테스트합니다', '');
+    else show('재생 중… (right.mp3)', '');
+    const started = playClip('right', {
+      force: true, prio: 2,
+      onStart: () => { show('재생 중… (right.mp3)', 'ok'); },
+      onEnd: () => { show('재생 완료! (right.mp3)', 'ok'); },
+      onError: (err) => {
+        const nm = (err && err.name) || 'Error';
+        const m = (err && err.message) || '';
+        if (nm === 'NotAllowedError') show('자동재생 차단됨: 화면 한 번 터치 필요', 'err');
+        else show('재생 실패: ' + nm + (m ? ' — ' + m : ''), 'err');
+      }
+    });
+    if (!started) show('재생 실패: 오디오를 시작하지 못했습니다 (' + (S.lastAudioErr || '알 수 없음') + ')', 'err');
   }
 
   function setTrafficUI() {
@@ -4079,6 +4231,7 @@
 
     $('btnVoice').addEventListener('click', toggleVoice);
     $('setVoice').addEventListener('click', toggleVoice);
+    $('testVoice').addEventListener('click', voiceTest);
     $('btnTraffic').addEventListener('click', toggleTraffic);
     $('setTraffic').addEventListener('click', toggleTraffic);
     $('setCam').addEventListener('click', toggleCam);

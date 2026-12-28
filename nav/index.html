@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=32">
 </head>
 <body class="theme-light">
 
@@ -120,7 +120,7 @@
 <div id="hudLeft" class="hud-left">
 <div id="turnCard" class="turn-card hidden">
   <div class="tc-head">
-    <div id="turnArrow" class="turn-arrow">↑</div>
+    <div id="turnArrow" class="turn-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5"/></svg></div>
     <div class="tc-headtext">
       <div class="turn-dist"><span id="turnDistNum">0</span><small id="turnDistUnit">m</small></div>
       <div id="turnMain" class="turn-main">목적지를 선택하세요</div>
@@ -313,6 +313,10 @@
       </div>
       <div class="card">
         <div class="toggle-row"><span>🔊 음성 안내</span><button id="setVoice" class="toggle on">ON</button></div>
+        <div class="voice-test-row">
+          <button id="testVoice" class="btn-secondary">🔊 음성 테스트</button>
+          <div id="testVoiceMsg" class="voice-test-msg">탭하면 right.mp3 안내 음성을 바로 재생합니다</div>
+        </div>
         <div class="toggle-row"><span>🚦 실시간 교통 표시</span><button id="setTraffic" class="toggle">OFF</button></div>
         <div class="toggle-row"><span>📸 지도에 카메라 표시</span><button id="setCam" class="toggle on">ON</button></div>
       </div>
@@ -381,6 +385,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=31"></script>
+<script src="app.js?v=32"></script>
 </body>
 </html>
