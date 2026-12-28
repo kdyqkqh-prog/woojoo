@@ -990,7 +990,7 @@
   // 내장 내비 안내 MP3 클립 (nav/audio/*.mp3 · 1번 목소리 ko-kr-assistant-3 밝은 여성)
   const CLIP_NAMES = ['start', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'roundabout', 'straight',
     'fork_left', 'fork_right', 'cam_speed', 'cam_section', 'overspeed', 'arrive', 'sim_start'];
-  // 4단계 우선순위 (숫자가 작을수록 높음) — P1 단속·안전 | P2 도착·임박 회전(≤80m, v37) | P3 사전 안내(>80m)·출발 | P4 직진·시뮬 시작
+  // 4단계 우선순위 (숫자가 작을수록 높음) — P1 단속·안전 | P2 도착·임박 회전(≤100m, v53) | P3 사전 안내(>100m)·출발 | P4 직진·시뮬 시작
   const CLIP_PRIO = {
     overspeed: 1, cam_speed: 1, cam_section: 1,
     arrive: 2, left: 2, right: 2, uturn: 2, slight_left: 2, slight_right: 2, roundabout: 2, fork_left: 2, fork_right: 2,
@@ -3418,10 +3418,10 @@
       renderLaneBar(next.lanes && next.lanes.length && desc.kind !== 'arrive' && d > 1 && d <= LANE_SHOW_DIST ? next.lanes : null);
     }
     updateRoadPill();
-    // 음성: 500m / 150m 사전 안내 · 80m 임박("잠시 후 …") — v37: "잠시 후" 멘트는 교차로 80m 이내에서만(시내 3~5초 전)
-    // v40: 갈림길 30m 직전 재안내 제거 — 갈림길·일반 회전 모두 500/150/80 (next.idx:th 키로 중복 재생 방지)
-    // v45: 합류(merge · 카카오 86)는 100m(P2) 한 번만 · 일반 회전은 500/150/80
-    const ths = isMerge ? [100] : [500, 150, 80];
+    // 음성: 500m / 150m 사전 안내 · 100m 임박("잠시 후 …") — v53: 임박 멘트를 80m → 100m 로 당김(기존 v37 은 80m)
+    // v40: 갈림길 30m 직전 재안내 제거 — 갈림길·일반 회전 모두 500/150/100 (next.idx:th 키로 중복 재생 방지)
+    // v45: 합류(merge · 카카오 86)는 100m(P2) 한 번만 · 일반 회전은 500/150/100
+    const ths = isMerge ? [100] : [500, 150, 100];
     let chosen = null;
     if (isMerge) {
       if (d <= 100 && !S.ann.man.has(next.idx + ':100')) chosen = 100;
@@ -3452,14 +3452,14 @@
   }
 
   function speakManeuver(next, desc, k, d, th) {
-    const near = th === 80; // v37: "잠시 후" 멘트는 교차로 80m 이내에서만(기존 30m)
+    const near = th === 100; // v53: "잠시 후" 멘트는 교차로 100m 이내에서만(기존 80m → v37 은 30m)
     const dd = Math.max(10, Math.round(d / 10) * 10) + '미터 앞';
     const lead = near ? '잠시 후, ' : dd + ', ';
     const sh = next && next.shop && next.shop.name ? next.shop : null;
     const mod = (next && next.modifier) || '';
     const isSlight = mod === 'slight left' || mod === 'slight right';
-    // P2: 임박한 회전(80m 이내) · P3: 사전 회전 안내(80m 초과) · P4: 자잘한 완만한 커브(조용할 때만)
-    const turnPrio = d <= 80 ? 2 : 3;
+    // P2: 임박한 회전(100m 이내, v53) · P3: 사전 회전 안내(100m 초과) · P4: 자잘한 완만한 커브(조용할 때만)
+    const turnPrio = d <= 100 ? 2 : 3;
     // 목적지 도착은 항상 안내
     if (desc.kind === 'arrive') { playClip('arrive', 2); return; }
     // v45: 합류(merge · 카카오 86) — 100m(P2)에서 "100미터 앞, 합류 지점입니다." 1회만
@@ -3472,7 +3472,7 @@
     // 상가명이 없는 방향 전환·유턴·큰 분기는 내장 MP3 (우선순위 큐 적용)
     const fbClip = maneuverClip(next, desc);
     // v37: 갈림길·진입로·출구(fork / on ramp / off ramp)는 전용 방향 클립으로 명확히 안내
-    // v40: 갈림길 클립은 80m 임박(near)에서 딱 1회만 — 500m/150m 사전 안내에서는 무발화 (30m 단계도 없음)
+    // v40: 갈림길 클립은 임박(near)에서 딱 1회만 — 500m/150m 사전 안내에서는 무발화 (30m 단계도 없음 · v53: 100m)
     const forkClip = forkClipOf(next);
     if (forkClip) { if (near) playClip(forkClip, turnPrio); return; }
     if (!sh) {
@@ -3485,8 +3485,8 @@
       else if (mod === 'slight right') clip = 'slight_right';
       if (clip) {
         if (isSlight) { playMinorVoice(() => playClip(clip, 4)); return; }
-        // v37: "잠시 후 …" 클립은 80m 임박에서만 재생 — 사전 안내(500m·150m)에서는 거리 문구 경로로 넘어간다
-        // (ko 음성 없는 테슬라는 사전 단계에서 조용하고, 80m 에서 "잠시 후 좌/우회전입니다." 클립을 재생)
+        // v53: "잠시 후 …" 클립은 100m 임박에서만 재생 — 사전 안내(500m·150m)에서는 거리 문구 경로로 넘어간다
+        // (ko 음성 없는 테슬라는 사전 단계에서 조용하고, 100m 에서 "잠시 후 좌/우회전입니다." 클립을 재생)
         if (near) { playClip(clip, turnPrio); return; }
       }
     }
@@ -3505,7 +3505,7 @@
       phrase = lead + blockManeuverText(desc, k).voice + '입니다.';
     }
     if (isSlight) playMinorVoice(() => speak(phrase, { prio: 4, fallbackClip: fbClip }));
-    // v37: 사전 안내에서 "잠시 후 …" 클립으로 폴백되지 않게 fallbackClip 은 80m 임박(near)에서만
+    // v53: 사전 안내에서 "잠시 후 …" 클립으로 폴백되지 않게 fallbackClip 은 100m 임박(near)에서만
     else speak(phrase, { prio: turnPrio, fallbackClip: near ? fbClip : null });
   }
 
