@@ -3073,11 +3073,18 @@
 
   function updateRecenter() {
     const b = $('btnFollow');
-    if (!b) return;
-    b.classList.toggle('on', !!S.follow);
-    const t = $('followTxt');
-    if (t) t.textContent = S.follow ? '진행' : '북쪽';
-    b.title = S.follow ? '진행 방향 추종(Heading-Up) 중 · 누르면 재중심' : '정북(0°) 고정 · 누르면 진행 방향 추종으로';
+    if (b) {
+      b.classList.toggle('on', !!S.follow);
+      const t = $('followTxt');
+      if (t) t.textContent = S.follow ? '진행' : '북쪽';
+      b.title = S.follow ? '진행 방향 추종(Heading-Up) 중 · 누르면 재중심' : '정북(0°) 고정 · 누르면 진행 방향 추종으로';
+    }
+    // v45: 왼쪽 사이드바 '내 위치' 버튼도 추종 ON 일 때 .on 활성 표시
+    const ml = $('btnMyLoc');
+    if (ml) {
+      ml.classList.toggle('on', !!S.follow);
+      ml.title = S.follow ? '내 위치로 재중심 (진행 방향 추종 중)' : '내 위치로 재중심 · 진행 방향 추종으로';
+    }
   }
 
   function recenterNow() {
@@ -3615,13 +3622,7 @@
   }
 
   function setTrafficUI() {
-    const b = $('btnTraffic');
-    if (b) {
-      b.classList.toggle('on', S.trafficOn);
-      b.classList.toggle('off', !S.trafficOn);
-      b.setAttribute('aria-pressed', S.trafficOn ? 'true' : 'false');
-      b.title = S.trafficOn ? '실시간 교통 표시 끄기' : '실시간 교통 표시 켜기';
-    }
+    // v45: 사이드바 교통 버튼 제거 — 설정 드로어의 실시간 교통 표시(ON/OFF)만 사용
     const t = $('setTraffic');
     if (t) { t.textContent = S.trafficOn ? 'ON' : 'OFF'; t.classList.toggle('on', S.trafficOn); }
   }
@@ -4999,7 +5000,6 @@
       volEl.addEventListener('input', onVol);
       volEl.addEventListener('change', onVol);
     }
-    $('btnTraffic').addEventListener('click', toggleTraffic);
     $('setTraffic').addEventListener('click', toggleTraffic);
     $('setCam').addEventListener('click', toggleCam);
 

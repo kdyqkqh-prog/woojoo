@@ -442,17 +442,8 @@ body.sb-collapsed .sidebar { display: none; }
   width: 32px; height: 30px; border-radius: 12px; border: none; background: transparent;
   color: #fff; font-size: 21px; font-weight: 500; line-height: 1; display: flex; align-items: center; justify-content: center; padding: 0;
 }
-.rb-btn:active, .rb-follow:active, .rb-loc:active { background: rgba(255, 255, 255, .13); }
-.rb-loc {
-  width: 32px; padding: 3px 0 1px; border-radius: 12px; border: none; background: transparent;
-  color: #e8eef7; display: flex; flex-direction: column; align-items: center; gap: 1px;
-}
-.rb-target {
-  width: 26px; height: 26px; border-radius: 50%; background: var(--blue); color: #fff;
-  display: flex; align-items: center; justify-content: center; box-shadow: 0 0 14px rgba(29, 92, 255, .6);
-}
-.rb-target .ic { width: 15px; height: 15px; stroke-width: 2.2; }
-.rb-loc-lbl { font-size: 8px; font-weight: 600; letter-spacing: -.3px; white-space: nowrap; }
+.rb-btn:active, .rb-follow:active { background: rgba(255, 255, 255, .13); }
+/* v45: 우측 바 '내 위치' 버튼 → 왼쪽 사이드바(#btnMyLoc)로 이동(.rb-loc 스타일 제거) */
 
 /* ---------- 하단 현재 도로명 알약 ---------- */
 .road-pill {
@@ -744,10 +735,6 @@ body.sb-collapsed .sidebar { display: none; }
   .rb-follow { width: 30px; height: 40px; border-radius: 14px; font-size: 9px; }
   .rb-follow .rb-arrow { font-size: 11px; }
   .rb-btn { width: 30px; height: 28px; font-size: 19px; border-radius: 10px; }
-  .rb-loc { width: 30px; padding: 2px 0 1px; }
-  .rb-target { width: 24px; height: 24px; }
-  .rb-target .ic { width: 14px; height: 14px; }
-  .rb-loc-lbl { font-size: 7px; }
   .bottom-bar { left: calc(var(--sb-w) + 6px); right: 6px; height: 36px; padding: 0 9px; gap: 7px; border-radius: 12px; }
   .bb-item { font-size: 12px; }
   .bb-arrive { gap: 3px; }
