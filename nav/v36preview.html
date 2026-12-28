@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>v36 preview harness (temporary)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #111; }
+  iframe { display: block; width: 1024px; height: 700px; border: 0; margin: 0; }
+</style>
+</head>
+<body>
+<iframe id="f1" src="./?lat=35.1688&lng=129.1305&name=%EC%8B%A0%EC%84%B8%EA%B3%84%EB%B0%B1%ED%99%94%EC%A0%90%20%EC%84%BC%ED%85%80%EC%8B%9C%ED%8B%B0%EC%A0%90&t=20261228v36p1"></iframe>
+<script>
+(function () {
+  var f = document.getElementById('f1');
+  function loop() {
+    try {
+      var w = f.contentWindow, d = f.contentDocument;
+      if (w && w.__nav) {
+        w.__nav.voiceOn = false; // 미리보기 중 자동재생 차단 토스트 방지
+        var tc = d.getElementById('turnCard'), ex = d.getElementById('btnExpand');
+        if (w.__nav.route && tc && !tc.classList.contains('hidden')) {
+          if (!d.body.classList.contains('sb-collapsed')) d.getElementById('btnCollapse').click();
+          w.__nav.voiceOn = false;
+          if (ex && !ex.classList.contains('hidden') && ex.getBoundingClientRect().width > 0) { document.title = 'READY'; return; }
+        }
+      }
+    } catch (e) { document.title = 'ERR ' + e.message; }
+    setTimeout(loop, 250);
+  }
+  f.addEventListener('load', function () { setTimeout(loop, 300); });
+})();
+</script>
+</body>
+</html>
