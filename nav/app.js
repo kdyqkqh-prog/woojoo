@@ -634,6 +634,7 @@
     }
     $('turnArrow').textContent = desc.arrow;
     $('turnMain').textContent = main;
+    $('turnMain').classList.toggle('long', main.length > 20);
     $('turnSub').textContent = sub;
     if (d >= 1000) {
       $('turnDistNum').textContent = (d / 1000).toFixed(1);
@@ -909,6 +910,7 @@
       S.pos.speed = null;
       updateHudSpeed(null);
       setOverspeed(false);
+      setSpeedLimitBadge(null);
       $('camWarn').classList.add('hidden');
     }
   }
