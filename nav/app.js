@@ -66,7 +66,7 @@
     route: null, progress: 0, navActive: false, destination: null,
     voiceOn: true, camShow: true,
     audioCtx: null, audioUnlocked: false, clipPool: null, curClip: null,
-    voice: { prio: 0, until: 0, speaking: false, lastOver: 0, curName: '', seq: 0, startGuardUntil: 0 },
+    voice: { prio: 0, until: 0, speaking: false, lastOver: 0, curName: '', seq: 0, startGuardUntil: 0, lastSpokenAt: 0 },
     parkSeq: 0, parkItems: [],
     chargeSeq: 0, chargeItems: [],
     sim: { on: false, s: 0, speed: 50, last: 0, timer: null },
@@ -819,6 +819,7 @@
     start: 3, straight: 4, sim_start: 4
   };
   const OVERSPEED_COOLDOWN_MS = 7000; // 같은 overspeed 연속 스팸 방지 쿨타임
+  const MINOR_GAP_MS = 3000; // P4(자잘한 완만한 커브)는 직전 안내 후 이 시간 이상 조용할 때만
 
   function preloadClips() {
     try {
@@ -914,7 +915,7 @@
       try { a.onended = null; a.pause(); a.currentTime = 0; } catch (e) { /* noop */ }
       a.muted = false;
       S.curClip = a;
-      v.prio = prio; v.speaking = false; v.curName = name;
+      v.prio = prio; v.speaking = false; v.curName = name; v.lastSpokenAt = now;
       if (name === 'overspeed') v.lastOver = now;
       let dur = 0;
       try { if (isFinite(a.duration) && a.duration > 0) dur = a.duration * 1000; } catch (e) { /* noop */ }
@@ -951,7 +952,7 @@
       const vs = speechSynthesis.getVoices ? speechSynthesis.getVoices() : [];
       const ko = vs.find((x) => /^ko/i.test(x.lang || ''));
       if (ko) u.voice = ko;
-      v.prio = prio; v.speaking = true; v.curName = 'speech';
+      v.prio = prio; v.speaking = true; v.curName = 'speech'; v.lastSpokenAt = now;
       v.until = now + Math.max(1800, String(text).length * 190);
       const fin = () => { if (v.seq === my) { v.speaking = false; v.prio = 0; v.until = 0; v.curName = ''; } if (typeof o.onend === 'function') { try { o.onend(); } catch (e) { /* noop */ } } };
       u.onend = fin; u.onerror = fin;
@@ -1973,32 +1974,45 @@
     }
   }
 
+  // P4(자잘한 완만한 커브)는 지금 아무 음성도 재생 중이 아니고 직전 안내에서 여유(MINOR_GAP_MS)가 있을 때만 재생
+  function playMinorVoice(fn) {
+    const now = performance.now(), v = S.voice;
+    if (!S.voiceOn) return false;
+    if (voiceBusy()) return false;
+    if (now - (v.lastSpokenAt || 0) < MINOR_GAP_MS) return false;
+    return fn();
+  }
+
   function speakManeuver(next, desc, k, d, th) {
     const near = th === 30;
     const dd = Math.max(10, Math.round(d / 10) * 10) + '미터 앞';
     const lead = near ? '잠시 후, ' : dd + ', ';
     const sh = next && next.shop && next.shop.name ? next.shop : null;
-    // P2: 임박한 회전(120m 이내) · P3: 사전 회전 안내(120m 초과) · P4: 직진
+    const mod = (next && next.modifier) || '';
+    const isSlight = mod === 'slight left' || mod === 'slight right';
+    // P2: 임박한 회전(120m 이내) · P3: 사전 회전 안내(120m 초과) · P4: 자잘한 완만한 커브(조용할 때만)
     const turnPrio = d <= 120 ? 2 : 3;
-    // 상가명이 없는 회전·직진·유턴·도착은 ko-kr-assistant-3 내장 MP3로 즉시 안내 (우선순위 큐 적용)
+    // 목적지 도착은 항상 안내
     if (desc.kind === 'arrive') { playClip('arrive', 2); return; }
+    // 계속 직진 · 도로명만 바뀌는 직진 이어가기는 음성 생략 (화면 표시는 유지)
+    if (desc.kind === 'straight') return;
+    // 상가명이 없는 방향 전환·유턴·큰 분기는 내장 MP3 (우선순위 큐 적용)
     if (!sh) {
-      const mod = (next && next.modifier) || '';
       let clip = null;
-      if (desc.kind === 'straight') clip = 'straight';
-      else if (desc.verb === '유턴' || mod === 'uturn') clip = 'uturn';
+      if (desc.verb === '유턴' || mod === 'uturn') clip = 'uturn';
       else if (mod === 'left') clip = 'left';
       else if (mod === 'right') clip = 'right';
       else if (mod === 'slight left') clip = 'slight_left';
       else if (mod === 'slight right') clip = 'slight_right';
-      if (clip) { playClip(clip, clip === 'straight' ? 4 : turnPrio); return; }
+      if (clip) {
+        if (isSlight) playMinorVoice(() => playClip(clip, 4));
+        else playClip(clip, turnPrio);
+        return;
+      }
     }
     // 상가명이 들어간 동적 문장 · 갈림길·합류·진입로·회전교차로: speechSynthesis 보조 (같은 우선순위 큐에 참여)
     let phrase;
-    if (desc.kind === 'straight') {
-      if (sh) phrase = lead + shopSpot(sh) + (sh.dist <= 25 ? '를 지나 ' : '을 지나 ') + '계속 직진입니다.';
-      else phrase = near ? '계속 직진입니다.' : dd + ', 계속 직진입니다.';
-    } else if (sh) {
+    if (sh) {
       const spot = shopSpot(sh);
       if (k === 0) {
         phrase = lead + spot + '에서 ' + desc.verb + '입니다.';
@@ -2010,7 +2024,8 @@
     } else {
       phrase = near ? blockManeuverText(desc, k).voice + '입니다.' : lead + blockManeuverText(desc, k).voice + '입니다.';
     }
-    speak(phrase, desc.kind === 'straight' ? 4 : turnPrio);
+    if (isSlight) playMinorVoice(() => speak(phrase, 4));
+    else speak(phrase, turnPrio);
   }
 
   /* ---------------- 카메라 경고 ---------------- */
