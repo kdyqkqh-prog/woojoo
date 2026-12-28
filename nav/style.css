@@ -16,7 +16,8 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
   -webkit-user-select: none; user-select: none;
 }
-#map { position: fixed; inset: 0; background: #e5e7eb; z-index: 1; }
+#map { position: fixed; inset: 0; width: 100vw; height: 100vh; background: #e5e7eb; z-index: 1; }
+/* 네이버 지도가 #map 인라인 스타일(position:relative;overflow:hidden;)을 덮어써도 크기가 유지되도록 명시적 크기 지정 */
 .hidden { display: none !important; }
 button { font-family: inherit; cursor: pointer; }
 .ic { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
