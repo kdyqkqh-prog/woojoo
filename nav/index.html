@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
 </head>
 <body class="theme-light">
 
@@ -35,7 +35,7 @@
       <svg viewBox="0 0 24 24" class="ic"><path d="M12 3.6 L14.6 8.9 L20.4 9.7 L16.2 13.8 L17.2 19.6 L12 16.8 L6.8 19.6 L7.8 13.8 L3.6 9.7 L9.4 8.9 Z"/></svg>
       <span>즐겨찾기</span>
     </button>
-    <button id="btnParking" class="sb-btn" title="현재 위치 주변 공영주차장" aria-expanded="false" aria-controls="parkPanel">
+    <button id="btnParking" class="sb-btn" title="현재 위치 주변 주차장" aria-expanded="false" aria-controls="parkPanel">
       <svg viewBox="0 0 24 24" class="ic"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M9.4 17.2 V6.8 H13.1 A3.1 3.1 0 0 1 13.1 13 H9.4"/></svg>
       <span>주차장</span>
     </button>
@@ -92,10 +92,10 @@
   </div>
 </aside>
 
-<!-- 🅿️ 주변 공영주차장 플로팅 패널 (사이드바 주차장 버튼으로 열기 · 거리순) -->
-<aside id="parkPanel" class="fav-panel park-panel hidden" aria-label="주변 공영주차장">
+<!-- 🅿️ 주변 주차장 플로팅 패널 (사이드바 주차장 버튼으로 열기 · 공영/민영·사설 2단 · 거리순) -->
+<aside id="parkPanel" class="fav-panel park-panel hidden" aria-label="주변 주차장">
   <div class="fp-head">
-    <div class="fp-title">🅿️ 주변 공영주차장</div>
+    <div class="fp-title">🅿️ 주변 주차장</div>
     <button id="parkClose" class="fp-close" title="닫기" aria-label="주차장 목록 닫기">✕</button>
   </div>
   <div id="parkSub" class="park-sub">현재 위치 기준 · 가까운 순</div>
@@ -327,6 +327,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=27"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>

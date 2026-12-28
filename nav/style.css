@@ -141,10 +141,20 @@ body.sb-collapsed .sidebar { display: none; }
 .fp-cancel { height: 48px; border-radius: 13px; border: none; background: rgba(255, 255, 255, .08); color: #c7d1df; font-size: 17px; font-weight: 600; }
 .fp-cancel:active { background: rgba(255, 255, 255, .18); }
 
-/* ---------- 🅿️ 주변 공영주차장 패널 ---------- */
+/* ---------- 🅿️ 주변 주차장 패널 (공영 / 민영·사설 2단) ---------- */
 .park-panel { width: min(430px, calc(100vw - var(--sb-w) - 16px)); }
 .park-sub { padding: 0 6px 9px; font-size: 14px; font-weight: 500; color: #9aa7ba; }
-.park-list { display: flex; flex-direction: column; gap: 7px; }
+.park-list { display: flex; flex-direction: column; gap: 13px; }
+.park-sec { display: flex; flex-direction: column; gap: 6px; }
+.park-sec-head {
+  display: flex; align-items: center; gap: 7px; padding: 1px 6px;
+  font-size: 15px; font-weight: 700; letter-spacing: -.2px; color: #8ec5ff;
+}
+.park-sec-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3b9bff; box-shadow: 0 0 8px rgba(59, 155, 255, .7); }
+.park-sec-priv .park-sec-head { color: #cbd5e1; }
+.park-sec-priv .park-sec-dot { background: #94a3b8; box-shadow: none; }
+.park-sec-list { display: flex; flex-direction: column; gap: 6px; }
+.park-empty { padding: 10px 8px; font-size: 15px; }
 .park-item {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 64px;
   padding: 9px 11px; border-radius: 16px; border: none; background: rgba(255, 255, 255, .07);
@@ -156,6 +166,7 @@ body.sb-collapsed .sidebar { display: none; }
   color: #fff; font-size: 22px; font-weight: 700; display: flex; align-items: center; justify-content: center;
   box-shadow: 0 2px 10px rgba(29, 92, 255, .45);
 }
+.park-sec-priv .park-badge { background: #5b6b82; box-shadow: 0 2px 10px rgba(0, 0, 0, .35); }
 .park-item .fp-txt { flex: 1; }
 .park-item .fp-txt b { font-size: 20px; }
 .park-item .fp-txt small { font-size: 13px; }
@@ -163,6 +174,8 @@ body.sb-collapsed .sidebar { display: none; }
 @media (max-width: 760px), (orientation: portrait) and (max-width: 1024px) {
   .park-item { min-height: 56px; padding: 7px 9px; gap: 8px; }
   .park-badge { width: 32px; height: 32px; font-size: 18px; border-radius: 9px; }
+  .park-sec-head { font-size: 13px; }
+  .park-empty { font-size: 13px; }
   .park-item .fp-txt b { font-size: 17px; }
   .park-item .fp-txt small { font-size: 12px; }
   .park-dist { font-size: 15px; }
@@ -239,21 +252,21 @@ body.sb-collapsed .sidebar { display: none; }
 .rnav-arr svg { display: block; width: 12px; height: 12px; }
 
 /* ---------- 단속카메라 배너: 턴 카드 바로 아래, 턴 카드와 같은 폭 ---------- */
-/* ---------- 단속카메라 경고: 카드 박스 없이 지도 위 글자만 (흰색 후광, 속도 초과 시 빨강) ---------- */
+/* ---------- 단속카메라 경고: 카드 박스 없이 지도 위 글자만 (어두운 글자 + 흰색 후광, 정상/과속 동일) ---------- */
 .cam-warn {
-  position: relative; width: 100%; display: flex; align-items: center; gap: 8px;
+  position: relative; width: 100%; display: flex; align-items: center; gap: 17px;
   padding: 2px; border: none; border-radius: 0; background: transparent;
   box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 .cam-warn-badge {
-  flex: none; width: 56px; height: 56px; border-radius: 50%; background: #fffdf8;
-  border: 6px solid #dc2626; display: flex; align-items: center; justify-content: center;
-  font-size: 24px; font-weight: 700; color: #14100a; font-variant-numeric: tabular-nums;
+  flex: none; width: 64px; height: 64px; border-radius: 50%; background: #fffdf8;
+  border: 7px solid #dc2626; display: flex; align-items: center; justify-content: center;
+  font-size: 27px; font-weight: 700; color: #14100a; font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 2px #fff, 0 3px 12px rgba(0, 0, 0, .45);
 }
 .cam-warn-txt { flex: 1; display: flex; flex-direction: column; line-height: 1.04; min-width: 0; }
 .cam-warn-dist {
-  font-size: 38px; font-weight: 700; letter-spacing: -1.2px; color: #111827; font-variant-numeric: tabular-nums; white-space: nowrap;
+  font-size: 50px; font-weight: 700; letter-spacing: -1.5px; color: #111827; font-variant-numeric: tabular-nums; white-space: nowrap;
   text-shadow: -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff, 2px 2px 0 #fff, 0 0 5px rgba(255, 255, 255, .95), 0 2px 5px rgba(0, 0, 0, .35);
 }
 .cam-warn-title {
@@ -265,15 +278,9 @@ body.sb-collapsed .sidebar { display: none; }
   padding: 4px 10px; border-radius: 999px; background: #dc2626; color: #fff; border: 2px solid #fff;
   font-size: 12px; font-weight: 700; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); white-space: nowrap;
 }
-/* 속도 초과: 빨간 글자·외곽선 + 빨간 발광 */
-.cam-warn.over .cam-warn-dist, .cam-warn.over .cam-warn-title { color: #dc2626; }
+/* 속도 초과 시에도 글자 색은 그대로 (어두운 글자 + 흰색 후광) — 오른쪽 알약만 표시 */
 .cam-warn.over .cam-warn-flag { display: block; }
-.cam-warn.over .cam-warn-badge { border-color: #dc2626; box-shadow: 0 0 0 2px #fff, 0 0 22px rgba(220, 38, 38, .95), 0 3px 12px rgba(0, 0, 0, .45); }
-.cam-warn.over { animation: camPulse .65s ease-in-out infinite alternate; }
-@keyframes camPulse {
-  from { filter: drop-shadow(0 0 2px rgba(220, 38, 38, .35)); }
-  to { filter: drop-shadow(0 0 10px rgba(220, 38, 38, .9)); }
-}
+.cam-warn.over .cam-warn-badge { border-color: #dc2626; box-shadow: 0 0 0 2px #fff, 0 0 22px rgba(220, 38, 38, .75), 0 3px 12px rgba(0, 0, 0, .45); }
 
 /* ---------- 속도 초과 전체 화면 빨간 테두리 ---------- */
 #overspeedEdge {
@@ -286,17 +293,21 @@ body.sb-collapsed .sidebar { display: none; }
 @keyframes overspeedPulse { from { opacity: .45; } to { opacity: 1; } }
 .overspeed-label {
   position: fixed; left: 50%; transform: translateX(-50%); top: 10px; z-index: 9998;
-  padding: 10px 22px; border-radius: 14px; background: #ff2d20; color: #ffe600;
-  font-size: 22px; font-weight: 600; box-shadow: 0 4px 20px rgba(255, 45, 32, .6);
+  padding: 10px 22px; border-radius: 14px; background: rgba(220, 38, 38, .92); color: #ffff00;
+  font-size: 22px; font-weight: 700; box-shadow: 0 4px 20px rgba(255, 45, 32, .6);
   paint-order: stroke fill;
-  -webkit-text-stroke: 0.7px rgba(0, 0, 0, .85);
-  text-shadow: -1px -1px 0 rgba(0, 0, 0, .85), 1px -1px 0 rgba(0, 0, 0, .85), -1px 1px 0 rgba(0, 0, 0, .85), 1px 1px 0 rgba(0, 0, 0, .85), 0 1px 2px rgba(120, 0, 0, .55);
+  -webkit-text-stroke: 0.7px rgba(0, 0, 0, .9);
+  text-shadow: -1px -1px 0 rgba(0, 0, 0, .9), 1px -1px 0 rgba(0, 0, 0, .9), -1px 1px 0 rgba(0, 0, 0, .9), 1px 1px 0 rgba(0, 0, 0, .9);
   pointer-events: none; display: flex; gap: 10px; align-items: center; justify-content: center;
   white-space: nowrap; max-width: calc(100vw - 24px);
-  animation: overspeedPulse .8s ease-in-out infinite alternate;
+  animation: overspeedLabelGlow .8s ease-in-out infinite alternate;
 }
-.overspeed-label b { font-weight: 700; color: #ffe600; }
-.overspeed-label span { color: #ffe600; }
+.overspeed-label b { font-weight: 700; color: #ffff00; }
+.overspeed-label span { color: #ffff00; }
+@keyframes overspeedLabelGlow {
+  from { box-shadow: 0 4px 20px rgba(255, 45, 32, .55); }
+  to { box-shadow: 0 4px 30px rgba(255, 45, 32, .95), 0 0 0 3px rgba(255, 90, 70, .5); }
+}
 
 /* ---------- 우측 중앙 세로 플로팅 컨트롤 ---------- */
 .right-bar {

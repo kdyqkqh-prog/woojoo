@@ -3383,36 +3383,55 @@
     };
   }
 
+  const PARK_PUBLIC_NAME_RE = /(공영|임시공영|시영|구영|군영)/;
+
   async function searchParking(lat, lng) {
-    const out = [], seen = new Set();
-    const add = (p) => {
+    const pub = [], priv = [];
+    const seenPub = new Set(), seenPriv = new Set();
+    const makeItem = (p) => {
       const nm = String((p && p.place_name) || '').trim();
       const la = parseFloat(p && p.y), ln = parseFloat(p && p.x);
-      if (!nm || !isFinite(la) || !isFinite(ln)) return;
+      if (!nm || !isFinite(la) || !isFinite(ln)) return null;
+      const id = (p && p.id != null) ? String(p.id) : '';
       const key = la.toFixed(5) + ',' + ln.toFixed(5);
-      if (seen.has(key)) return;
-      seen.add(key);
       let dist = parseFloat(p.distance);
       if (!isFinite(dist)) dist = hav(lat, lng, la, ln);
       const addr = String(p.road_address_name || p.address_name || '').trim();
-      out.push({ name: nm, addr: addr, lat: la, lng: ln, dist: dist });
+      return { id: id, key: key, name: nm, addr: addr, lat: la, lng: ln, dist: dist };
     };
     if (!S.kakaoPlaces) { try { await waitKakaoReady(1500); } catch (e) { /* noop */ } }
     if (S.kakaoPlaces) {
+      // 위 섹션: 공영주차장 — 키워드 검색 · 거리순 최대 6곳
       try {
-        const arr = await kakaoPlacesCall('keyword', '공영주차장', kakaoParkOpts(lat, lng, 12, 3000));
-        for (let i = 0; i < arr.length; i++) add(arr[i]);
+        const arr = await kakaoPlacesCall('keyword', '공영주차장', kakaoParkOpts(lat, lng, 10, 3000));
+        for (let i = 0; i < arr.length; i++) {
+          const it = makeItem(arr[i]);
+          if (!it || seenPub.has(it.key)) continue;
+          seenPub.add(it.key);
+          pub.push(it);
+        }
       } catch (e) { /* noop */ }
-      // 결과가 적으면 카카오 주차장 카테고리(PK6)로 보충
-      if (out.length < 4) {
-        try {
-          const arr2 = await kakaoPlacesCall('category', 'PK6', kakaoParkOpts(lat, lng, 15, 3000));
-          for (let i = 0; i < arr2.length; i++) add(arr2[i]);
-        } catch (e) { /* noop */ }
-      }
+      pub.sort((a, b) => a.dist - b.dist);
+      const pubTop = pub.slice(0, 6);
+      const pubTopIds = new Set();
+      for (let i = 0; i < pubTop.length; i++) if (pubTop[i].id) pubTopIds.add(pubTop[i].id);
+      // 아래 섹션: 민영 · 사설 주차장 — 카테고리(PK6) · 공영 항목/중복 id 제외 · 거리순 최대 6곳
+      try {
+        const arr = await kakaoPlacesCall('category', 'PK6', kakaoParkOpts(lat, lng, 15, 3000));
+        for (let i = 0; i < arr.length; i++) {
+          const it = makeItem(arr[i]);
+          if (!it) continue;
+          if (PARK_PUBLIC_NAME_RE.test(it.name)) continue;
+          if (it.id && pubTopIds.has(it.id)) continue;
+          if (seenPub.has(it.key) || seenPriv.has(it.key)) continue;
+          seenPriv.add(it.key);
+          priv.push(it);
+        }
+      } catch (e) { /* noop */ }
+      priv.sort((a, b) => a.dist - b.dist);
+      return { pub: pubTop, priv: priv.slice(0, 6) };
     }
-    out.sort((a, b) => a.dist - b.dist);
-    return out.slice(0, 12);
+    return { pub: pub, priv: priv };
   }
 
   function parkIsOpen() { const p = $('parkPanel'); return !!p && !p.classList.contains('hidden'); }
@@ -3452,27 +3471,44 @@
     const o = parkingOrigin();
     const sub = $('parkSub');
     if (sub) sub.textContent = o.label + ' 기준 · 반경 3km · 가까운 순';
-    box.innerHTML = '<div class="fp-hint">주변 공영주차장을 찾는 중…</div>';
+    box.innerHTML = '<div class="fp-hint">주변 주차장을 찾는 중…</div>';
     positionParkPanel();
-    let list = [];
-    try { list = await searchParking(o.lat, o.lng); } catch (e) { list = []; }
+    let res = { pub: [], priv: [] };
+    try { res = await searchParking(o.lat, o.lng); } catch (e) { res = { pub: [], priv: [] }; }
     if (seq !== S.parkSeq || !parkIsOpen()) return;
-    S.parkItems = list;
-    if (!list.length) {
-      box.innerHTML = '<div class="fp-hint">주변 3km 안에 공영주차장이 없거나 목록을 불러오지 못했습니다.</div>';
-      positionParkPanel();
-      return;
-    }
+    const pub = (res && res.pub) || [], priv = (res && res.priv) || [];
+    S.parkItems = pub.concat(priv);
     box.innerHTML = '';
-    list.forEach((it, i) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'park-item'; b.dataset.idx = String(i);
-      b.innerHTML = '<span class="park-badge">P</span>' +
-        '<span class="fp-txt"><b>' + esc(it.name) + '</b>' +
-        (it.addr ? '<small>' + esc(it.addr) + '</small>' : '') + '</span>' +
-        '<span class="park-dist">' + esc(fmtDist(it.dist)) + '</span>';
-      box.appendChild(b);
-    });
+    const appendSection = (kind, title, items, off, emptyMsg) => {
+      const sec = document.createElement('div');
+      sec.className = 'park-sec park-sec-' + kind;
+      const h = document.createElement('div');
+      h.className = 'park-sec-head';
+      h.innerHTML = '<span class="park-sec-dot"></span><span>' + esc(title) + '</span>';
+      sec.appendChild(h);
+      if (!items.length) {
+        const e = document.createElement('div');
+        e.className = 'fp-hint park-empty';
+        e.textContent = emptyMsg;
+        sec.appendChild(e);
+      } else {
+        const list = document.createElement('div');
+        list.className = 'park-sec-list';
+        items.forEach((it, i) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'park-item'; b.dataset.idx = String(off + i);
+          b.innerHTML = '<span class="park-badge">P</span>' +
+            '<span class="fp-txt"><b>' + esc(it.name) + '</b>' +
+            (it.addr ? '<small>' + esc(it.addr) + '</small>' : '') + '</span>' +
+            '<span class="park-dist">' + esc(fmtDist(it.dist)) + '</span>';
+          list.appendChild(b);
+        });
+        sec.appendChild(list);
+      }
+      box.appendChild(sec);
+    };
+    appendSection('pub', '공영주차장', pub, 0, '주변에 검색된 공영 주차장이 없어요');
+    appendSection('priv', '민영 · 사설 주차장', priv, pub.length, '주변에 검색된 민영·사설 주차장이 없어요');
     positionParkPanel();
   }
 
