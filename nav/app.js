@@ -3,7 +3,7 @@
    - 지도: 네이버 지도 JS API v3 (NCP Maps Web Dynamic Map, ncpKeyId) + 실시간 교통 레이어
    - 경로/교차로: OSRM (router.project-osrm.org)
    - 카메라: 공공데이터포털 전국무인교통단속카메라표준데이터 + OSM 보충
-   - 코너 1층 상가명: OpenStreetMap Overpass API / Photon 역지오코딩 (무료·키 없음)
+   - 목적지 검색 · 코너 1층 상가명: 카카오 Places SDK(services) 최우선 → 실패/0건 시 OpenStreetMap Overpass/Photon 폴백
    ============================================================ */
 (function () {
   'use strict';
@@ -42,7 +42,8 @@
     offRouteSince: 0, rerouting: false,
     geoDenied: false, lastGeo: null, moveTimer: null, zoomTimer: null,
     toastTimer: null,
-    shopCache: new Map(), shopPending: new Map(), shopToken: 0, shopNet: { ovFail: 0 }
+    shopCache: new Map(), shopPending: new Map(), shopToken: 0, shopNet: { ovFail: 0, kkFail: 0 },
+    kakaoPlaces: null, kakaoReady: false, kakaoLoading: false, kakaoErr: '', kakaoReadyP: null, kakaoReadyResolve: null
   };
 
   /* ---------------- 유틸 ---------------- */
@@ -873,7 +874,7 @@
     if (S.route === route) updateStatusLine();
   }
 
-  /* ---------------- 코너 1층 상가명 (Overpass / Photon, 무료·비밀키 없음) ---------------- */
+  /* ---------------- 코너 1층 상가명 (카카오 categorySearch → Overpass / Photon 폴백) ---------------- */
   const SHOP_PREFER_AMENITY = new Set([
     'cafe', 'restaurant', 'fast_food', 'convenience', 'pharmacy', 'bank', 'atm', 'ice_cream',
     'bar', 'pub', 'food_court', 'biergarten', 'fuel', 'clinic', 'dentist', 'doctors', 'veterinary', 'post_office'
@@ -960,7 +961,19 @@
     if (S.shopPending.has(k)) return S.shopPending.get(k);
     const p = (async () => {
       let shop = null;
-      if (S.shopNet.ovFail < 2) {
+      // 1순위: 카카오 categorySearch (주요 1층 상가 카테고리, 반경 45m 거리순 → 가장 가까운 1곳)
+      if (!S.kakaoPlaces) { try { await waitKakaoReady(1500); } catch (e) { /* noop */ } }
+      if (S.kakaoPlaces && S.shopNet.kkFail < 3) {
+        try {
+          shop = await kakaoShop(lat, lng);
+          S.shopNet.kkFail = 0;
+        } catch (e) {
+          S.shopNet.kkFail++;
+          shop = null;
+        }
+      }
+      // 폴백: 기존 Overpass → Photon
+      if (!shop && S.shopNet.ovFail < 2) {
         const q = encodeURIComponent(overpassQuery(lat, lng));
         try {
           const d = await fetchWithTimeout(OVERPASS_URL + '?data=' + q, {}, 7000);
@@ -1042,18 +1055,20 @@
 
   // SVG 교차로 미니 다이어그램 (IMG_2863 스타일)
   function buildTurnSvg(next, desc, d, shown) {
-    const W = 132, H = 184;
-    const carX = 66, carY = 170;
-    const topY = 46, bendY = 104;
+    const W = 132, H = 124; // 기존 H=184 → 약 2/3 높이(화살표 길이 1/3 축소)
+    const KY = H / 184;
+    const Y = (y) => Math.round(y * KY * 10) / 10;
+    const carX = 66, carY = Y(170);
+    const topY = Y(46), bendY = Y(104);
     const mod = (next && next.modifier) || 'straight';
     let dir = 'straight';
     if (desc && desc.kind === 'arrive') dir = 'straight';
     else if (mod === 'uturn') dir = 'uturn';
     else if (mod.indexOf('left') >= 0) dir = 'left';
     else if (mod.indexOf('right') >= 0) dir = 'right';
-    const arrowR = (x, y, col) => '<polygon points="' + (x - 3) + ',' + (y - 11) + ' ' + (x + 15) + ',' + y + ' ' + (x - 3) + ',' + (y + 11) + '" fill="' + col + '"/>';
-    const arrowL = (x, y, col) => '<polygon points="' + (x + 3) + ',' + (y - 11) + ' ' + (x - 15) + ',' + y + ' ' + (x + 3) + ',' + (y + 11) + '" fill="' + col + '"/>';
-    const arrowU = (x, y, col) => '<polygon points="' + (x - 11) + ',' + (y + 3) + ' ' + x + ',' + (y - 15) + ' ' + (x + 11) + ',' + (y + 3) + '" fill="' + col + '"/>';
+    const arrowR = (x, y, col) => '<polygon points="' + (x - 3) + ',' + (y - 10) + ' ' + (x + 15) + ',' + y + ' ' + (x - 3) + ',' + (y + 10) + '" fill="' + col + '"/>';
+    const arrowL = (x, y, col) => '<polygon points="' + (x + 3) + ',' + (y - 10) + ' ' + (x - 15) + ',' + y + ' ' + (x + 3) + ',' + (y + 10) + '" fill="' + col + '"/>';
+    const arrowU = (x, y, col) => '<polygon points="' + (x - 11) + ',' + (y + 3) + ' ' + x + ',' + (y - 14) + ' ' + (x + 11) + ',' + (y + 3) + '" fill="' + col + '"/>';
     let mainPath = '', altPath = '', head = '', altHead = '';
     if (dir === 'right') {
       mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + bendY + ' Q' + carX + ' ' + topY + ' ' + (carX + 40) + ' ' + topY + ' L' + (W - 26) + ' ' + topY;
@@ -1066,18 +1081,18 @@
       head = arrowL(24, topY, '#f1f5f9');
       altHead = arrowR(W - 24, topY, '#667080');
     } else if (dir === 'uturn') {
-      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' 106 Q' + carX + ' 64 ' + (carX - 22) + ' 64 Q' + (carX - 44) + ' 64 ' + (carX - 44) + ' 106 L' + (carX - 44) + ' 128';
-      head = '<polygon points="' + (carX - 55) + ',126 ' + (carX - 44) + ',144 ' + (carX - 33) + ',126" fill="#f1f5f9"/>';
+      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + Y(106) + ' Q' + carX + ' ' + Y(64) + ' ' + (carX - 22) + ' ' + Y(64) + ' Q' + (carX - 44) + ' ' + Y(64) + ' ' + (carX - 44) + ' ' + Y(106) + ' L' + (carX - 44) + ' ' + Y(126);
+      head = '<polygon points="' + (carX - 55) + ',' + (Y(126) - 2) + ' ' + (carX - 44) + ',' + (Y(142) + 2) + ' ' + (carX - 33) + ',' + (Y(126) - 2) + '" fill="#f1f5f9"/>';
     } else {
-      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' 28';
-      head = arrowU(carX, 26, '#f1f5f9');
+      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + Y(28);
+      head = arrowU(carX, Y(26), '#f1f5f9');
     }
     // 지나칠 교차로: 도로 옆 막대 + 빨간 원형 ✕
     const sideSign = dir === 'left' ? -1 : 1;
     const jx = carX + sideSign * 40;
     const stubX = carX + sideSign * 24;
-    const zoneTop = dir === 'straight' ? 68 : 108;
-    const zoneBottom = 150;
+    const zoneTop = dir === 'straight' ? Y(68) : Y(108);
+    const zoneBottom = Y(150);
     let marks = '';
     let lastY = zoneBottom + 100;
     const arr = (shown || []).slice().sort((a, b) => a.rem - b.rem);
@@ -1085,7 +1100,7 @@
       const rem = arr[i].rem;
       const f = d > 0 ? clamp(rem / d, 0, 1) : 0;
       let y = zoneBottom - f * (zoneBottom - zoneTop);
-      if (lastY <= zoneBottom) y = Math.min(y, lastY - 21);
+      if (lastY <= zoneBottom) y = Math.min(y, lastY - 15.5);
       if (y < zoneTop) y = zoneTop;
       lastY = y;
       const ys = y.toFixed(1);
@@ -1098,7 +1113,7 @@
       '<path d="' + mainPath + '" fill="none" stroke="#6f7a8b" stroke-width="19" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>' +
       '<path d="' + mainPath + '" fill="none" stroke="#eef3fa" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>' +
       head + marks +
-      '<polygon points="' + (carX - 9) + ',' + (carY + 10) + ' ' + carX + ',' + (carY - 8) + ' ' + (carX + 9) + ',' + (carY + 10) + '" fill="#ffd43b" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round"/>' +
+      '<polygon points="' + (carX - 8) + ',' + (carY + 7) + ' ' + carX + ',' + (carY - 5) + ' ' + (carX + 8) + ',' + (carY + 7) + '" fill="#ffd43b" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"/>' +
       '</svg>';
   }
 
@@ -1581,38 +1596,192 @@
     applySimPos();
   }
 
+  /* ---------------- 카카오 Places SDK (서비스 라이브러리) ---------------- */
+  const KAKAO_SHOP_CODES = ['CS2', 'CE7', 'FD6', 'PM9', 'BK9', 'HP8', 'MT1']; // 편의점·카페·음식점·약국·은행·병원·대형마트
+
+  function initKakao() {
+    if (!S.kakaoReadyP) S.kakaoReadyP = new Promise((res) => { S.kakaoReadyResolve = res; });
+    const done = (ok) => { if (S.kakaoReadyResolve) { const r = S.kakaoReadyResolve; S.kakaoReadyResolve = null; r(ok); } };
+    const boot = (tryNo) => {
+      if (S.kakaoPlaces || S.kakaoLoading) return;
+      const k = window.kakao;
+      if (!k || !k.maps || typeof k.maps.load !== 'function') {
+        if (tryNo < 4) { setTimeout(() => boot(tryNo + 1), 700); return; }
+        S.kakaoErr = 'kakao SDK 미로드' + (window.__navKakaoError ? ' (' + window.__navKakaoError + ')' : '');
+        done(false);
+        return;
+      }
+      S.kakaoLoading = true;
+      try {
+        k.maps.load(() => {
+          try {
+            if (k.maps.services && k.maps.services.Places) {
+              S.kakaoPlaces = new k.maps.services.Places();
+              S.kakaoReady = true;
+            } else {
+              S.kakaoErr = 'kakao.maps.services 없음';
+            }
+          } catch (e) { S.kakaoErr = String((e && e.message) || e); }
+          S.kakaoLoading = false;
+          done(!!S.kakaoPlaces);
+        });
+      } catch (e) {
+        S.kakaoErr = String((e && e.message) || e);
+        S.kakaoLoading = false;
+        done(false);
+      }
+    };
+    boot(0);
+  }
+
+  function waitKakaoReady(ms) {
+    if (S.kakaoPlaces) return Promise.resolve(true);
+    if (!S.kakaoReadyP) return Promise.resolve(false);
+    return Promise.race([
+      S.kakaoReadyP,
+      new Promise((res) => setTimeout(() => res(false), ms || 1500))
+    ]);
+  }
+
+  function kakaoStatusKind(st) {
+    const svc = window.kakao && window.kakao.maps && window.kakao.maps.services;
+    const S_ = (svc && svc.Status) || {};
+    if (st === (S_.OK || 'OK')) return 'ok';
+    if (st === (S_.ZERO_RESULT || 'ZERO_RESULT')) return 'zero';
+    return 'error';
+  }
+
+  // 카카오 Places 호출 공통 래퍼: 콜백 인자 순서/타임아웃 방어 → Status.OK면 배열, 0건이면 [] 반환
+  function kakaoPlacesCall(kind, arg, opts) {
+    return new Promise((resolve, reject) => {
+      if (!S.kakaoPlaces || !window.kakao || !window.kakao.maps) { reject(new Error('kakao_not_ready')); return; }
+      let done = false;
+      const timer = setTimeout(() => { if (done) return; done = true; reject(new Error('kakao_timeout')); }, 3500);
+      const cb = (a, b) => {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        let data = a, st = b;
+        if (!Array.isArray(a) && Array.isArray(b)) { data = b; st = a; } // (status, data) 순서 방어
+        const k = kakaoStatusKind(st);
+        if (k === 'ok') resolve(Array.isArray(data) ? data : []);
+        else if (k === 'zero') resolve([]);
+        else reject(new Error('kakao_status_' + st));
+      };
+      try {
+        if (kind === 'keyword') S.kakaoPlaces.keywordSearch(arg, cb, opts);
+        else S.kakaoPlaces.categorySearch(arg, cb, opts);
+      } catch (e) {
+        if (!done) { done = true; clearTimeout(timer); reject(e); }
+      }
+    });
+  }
+
+  function kakaoKeywordSearch(q) {
+    const svc = window.kakao.maps.services;
+    const opts = { size: 12, sort: (svc.SortBy && svc.SortBy.ACCURACY) || 'accuracy' };
+    try { opts.location = new window.kakao.maps.LatLng(S.pos.lat, S.pos.lng); } catch (e) { /* noop */ }
+    return kakaoPlacesCall('keyword', q, opts);
+  }
+
+  function kakaoCategorySearch(code, lat, lng, size) {
+    const svc = window.kakao.maps.services;
+    const opts = {
+      location: new window.kakao.maps.LatLng(lat, lng),
+      radius: 45,
+      size: size || 1,
+      sort: (svc.SortBy && svc.SortBy.DISTANCE) || 'distance'
+    };
+    return kakaoPlacesCall('category', code, opts);
+  }
+
+  function pickShopFromKakao(list, lat, lng, fallbackCode) {
+    let best = null;
+    for (let i = 0; i < (list || []).length; i++) {
+      const it = list[i] || {};
+      const nm = String(it.place_name || '').trim();
+      let dist = parseFloat(it.distance);
+      if (!isFinite(dist)) {
+        const pLat = parseFloat(it.y), pLng = parseFloat(it.x);
+        if (!isFinite(pLat) || !isFinite(pLng)) continue;
+        dist = hav(lat, lng, pLat, pLng);
+      }
+      const cand = scoreShopCandidate(nm, dist, 'kakao=' + (it.category_group_code || fallbackCode || ''), true, 48);
+      if (cand && (!best || cand.score < best.score)) best = cand;
+    }
+    return best ? { name: best.name, dist: best.dist, kind: best.kind } : null;
+  }
+
+  // 반경 45m 안 주요 1층 상가 중 가장 가까운 1곳. 콤마 다중 코드가 거부되면 코드별(size 1) 순차 조회로 폴백
+  async function kakaoShop(lat, lng) {
+    let multiFailed = false;
+    try {
+      const list = await kakaoCategorySearch(KAKAO_SHOP_CODES.join(','), lat, lng, 8);
+      const hit = pickShopFromKakao(list, lat, lng, 'multi');
+      if (hit) return hit;
+      if (Array.isArray(list)) return null; // 정상 응답(0건·필터 제외) → 추가 쿼터 사용 안 함
+    } catch (e) { multiFailed = true; }
+    if (!multiFailed) return null;
+    let best = null;
+    for (let i = 0; i < KAKAO_SHOP_CODES.length; i++) {
+      try {
+        const arr = await kakaoCategorySearch(KAKAO_SHOP_CODES[i], lat, lng, 1);
+        const hit = pickShopFromKakao(arr, lat, lng, KAKAO_SHOP_CODES[i]);
+        if (hit && (!best || hit.dist < best.dist)) best = hit;
+      } catch (e2) { /* 다음 코드 계속 */ }
+    }
+    return best;
+  }
+
   /* ---------------- 검색 ---------------- */
   async function searchPlaces(q) {
     const results = [], seen = new Set();
-    const add = (name, sub, lat, lng) => {
+    const add = (name, sub, lat, lng, dist) => {
       if (!name || isNaN(lat) || isNaN(lng)) return;
       const k = lat.toFixed(5) + ',' + lng.toFixed(5);
       if (seen.has(k)) return;
       seen.add(k);
-      results.push({ name: name, sub: sub || '', lat: lat, lng: lng });
+      results.push({ name: name, sub: sub || '', lat: lat, lng: lng, dist: isFinite(dist) ? dist : null });
     };
-    try {
-      const u = 'https://photon.komoot.io/api/?q=' + encodeURIComponent(q) + '&limit=8&lat=' + S.pos.lat + '&lon=' + S.pos.lng;
-      const d = await (await fetch(u)).json();
-      const fs = d.features || [];
-      for (let i = 0; i < fs.length; i++) {
-        const f = fs[i], p = f.properties || {}, c = f.geometry.coordinates;
-        const nm = p.name || p.street || p.city || q;
-        const subParts = [p.street && p.street !== nm ? p.street : null, p.housenumber, p.district || p.city, p.state].filter(Boolean);
-        add(nm, subParts.join(' '), c[1], c[0]);
-      }
-    } catch (e) { /* noop */ }
-    if (results.length < 3) {
+    // 1순위: 카카오 Places 키워드 검색 (내 위치 기준 정확도순 → 가까운 지점·정확한 상호 상단)
+    if (!S.kakaoPlaces) { try { await waitKakaoReady(1500); } catch (e) { /* noop */ } }
+    if (S.kakaoPlaces) {
       try {
-        const u = 'https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(q) +
-          '&format=jsonv2&accept-language=ko&limit=8&countrycodes=kr&viewbox=124.5,39.0,131.5,33.0&bounded=0';
-        const d = await (await fetch(u, { headers: { Accept: 'application/json' } })).json();
-        for (let i = 0; i < (d || []).length; i++) {
-          const x = d[i];
-          const parts = (x.display_name || '').split(',');
-          add(x.name || parts[0], parts.slice(1, 4).join(', ').trim(), parseFloat(x.lat), parseFloat(x.lon));
+        const arr = await kakaoKeywordSearch(q);
+        for (let i = 0; i < arr.length; i++) {
+          const p = arr[i] || {};
+          const lat = parseFloat(p.y), lng = parseFloat(p.x);
+          const dist = parseFloat(p.distance);
+          const addr = String(p.road_address_name || p.address_name || '').trim();
+          const sub = [addr, isFinite(dist) ? fmtDist(dist) : ''].filter(Boolean).join(' · ');
+          add(String(p.place_name || '').trim(), sub, lat, lng, dist);
+        }
+      } catch (e) { /* 카카오 실패/0건 → 기존 Photon/Nominatim 폴백 */ }
+    }
+    // 폴백: 카카오 결과가 0건이거나 실패/미로드일 때만
+    if (!results.length) {
+      try {
+        const u = 'https://photon.komoot.io/api/?q=' + encodeURIComponent(q) + '&limit=8&lat=' + S.pos.lat + '&lon=' + S.pos.lng;
+        const d = await (await fetch(u)).json();
+        const fs = d.features || [];
+        for (let i = 0; i < fs.length; i++) {
+          const f = fs[i], p = f.properties || {}, c = f.geometry.coordinates;
+          const nm = p.name || p.street || p.city || q;
+          const subParts = [p.street && p.street !== nm ? p.street : null, p.housenumber, p.district || p.city, p.state].filter(Boolean);
+          add(nm, subParts.join(' '), c[1], c[0]);
         }
       } catch (e) { /* noop */ }
+      if (results.length < 3) {
+        try {
+          const u = 'https://nominatim.openstreetmap.org/search?q=' + encodeURIComponent(q) +
+            '&format=jsonv2&accept-language=ko&limit=8&countrycodes=kr&viewbox=124.5,39.0,131.5,33.0&bounded=0';
+          const d = await (await fetch(u, { headers: { Accept: 'application/json' } })).json();
+          for (let i = 0; i < (d || []).length; i++) {
+            const x = d[i];
+            const parts = (x.display_name || '').split(',');
+            add(x.name || parts[0], parts.slice(1, 4).join(', ').trim(), parseFloat(x.lat), parseFloat(x.lon));
+          }
+        } catch (e) { /* noop */ }
+      }
     }
     return results.slice(0, 12);
   }
@@ -1884,7 +2053,7 @@
       clearTimeout(S.ss.timer);
       const v = inp.value;
       if (!v.trim()) { S.ss.seq++; $('ssResults').classList.add('hidden'); return; }
-      S.ss.timer = setTimeout(() => ssRun(v), 250);
+      S.ss.timer = setTimeout(() => ssRun(v), 180);
     });
     inp.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); clearTimeout(S.ss.timer); ssRun(inp.value); }
@@ -1965,6 +2134,7 @@
   function init() {
     window.__navOnAuthFail = onMapAuthFail;
     initMap();
+    initKakao();
     bindUI();
     updateHudSpeed(null);
     updateBottomBar();
