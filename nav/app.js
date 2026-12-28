@@ -1467,11 +1467,8 @@
   }
 
   function buildTurnList(next, desc, d, k, shown) {
-    let html = '<div class="tl-row tl-turn"><div class="tl-txt"><b>' + fmtDistShort(d) + '</b><span>' + esc(shortBlockText(desc, k)) + '</span></div></div>';
-    for (let i = 0; i < shown.length; i++) {
-      html += '<div class="tl-row tl-pass"><span class="tl-x">✕</span><div class="tl-txt"><b>' + fmtDistShort(shown[i].rem) + '</b><span>지나가세요</span></div></div>';
-    }
-    return html;
+    // "✕ 거리 지나가세요" 행은 표시하지 않음 (SVG 교차로 다이어그램의 빨간 ✕ 표시는 그대로 유지)
+    return '<div class="tl-row tl-turn"><div class="tl-txt"><b>' + fmtDistShort(d) + '</b><span>' + esc(shortBlockText(desc, k)) + '</span></div></div>';
   }
 
   /* ---------------- 차선 안내 바 (OSRM intersections[].lanes — 실제 데이터 있을 때만) ---------------- */
