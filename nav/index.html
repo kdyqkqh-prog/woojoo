@@ -7,13 +7,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
-<link rel="stylesheet" href="leaflet/leaflet.css">
-<link rel="stylesheet" href="maplibre/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body class="theme-light">
 
 <div id="map"></div>
+<div id="mapError" class="map-error hidden" role="alert"></div>
 
 <!-- 왼쪽 세로 슬림 사이드바 -->
 <nav id="sidebar" class="sidebar" aria-label="내비 메뉴">
@@ -44,9 +43,9 @@
       <svg viewBox="0 0 24 24" class="ic ico-off"><path d="M4 9 H8 L13 5 V19 L8 15 H4 Z"/><path d="M17 9 L22 15 M22 9 L17 15"/></svg>
       <span id="voiceLbl">소리 켬</span>
     </button>
-    <button id="btnTheme" class="sb-btn" title="지도 스타일 전환">
-      <svg viewBox="0 0 24 24" class="ic"><path d="M12 3 L3 8 L12 13 L21 8 Z"/><path d="M3 13 L12 18 L21 13"/><path d="M3 17.5 L12 22 L21 17.5"/></svg>
-      <span id="themeLbl">심플</span>
+    <button id="btnTraffic" class="sb-btn on" title="실시간 교통 표시 끄기" aria-pressed="true">
+      <svg viewBox="0 0 24 24" class="ic"><rect x="7" y="2.5" width="10" height="19" rx="3.5"/><circle cx="12" cy="7.2" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="16.8" r="1.4" fill="currentColor" stroke="none"/></svg>
+      <span id="trafficLbl">교통</span>
     </button>
     <button id="btnMore" class="sb-btn" title="설정 · 시뮬레이션 · 카메라 정보">
       <svg viewBox="0 0 24 24" class="ic"><path d="M4 6 H20 M4 12 H20 M4 18 H20"/><path d="M8 4 V8 M16 10 V14 M10 16 V20"/></svg>
@@ -216,6 +215,7 @@
     <section id="panel-settings" class="panel hidden">
       <div class="card">
         <div class="toggle-row"><span>🔊 음성 안내</span><button id="setVoice" class="toggle on">ON</button></div>
+        <div class="toggle-row"><span>🚦 실시간 교통 표시</span><button id="setTraffic" class="toggle on">ON</button></div>
         <div class="toggle-row"><span>📸 지도에 카메라 표시</span><button id="setCam" class="toggle on">ON</button></div>
       </div>
       <div class="card">
@@ -246,9 +246,23 @@
 
 <div id="toast" class="toast hidden"></div>
 
-<script src="leaflet/leaflet.js"></script>
-<script src="maplibre/maplibre-gl.js"></script>
-<script src="maplibre/leaflet-maplibre-gl.js"></script>
-<script src="app.js?v=10"></script>
+<script>
+  /* 네이버 지도 인증 실패 콜백 (maps.js 로드 전에 등록해야 함) */
+  window.__navMapError = '';
+  window.navermap_authFailure = function () {
+    window.__navMapError = '네이버 지도 인증 실패 — NCP Maps Web Dynamic Map Client ID(ncpKeyId=4lnh8ymomc)와 웹 서비스 URL 등록을 확인하세요.';
+    var el = document.getElementById('mapError');
+    if (el) {
+      el.innerHTML = '<b>🗺️ 네이버 지도 오류</b><span>' + window.__navMapError + '</span><small>NCP 콘솔 → Maps → Web Dynamic Map의 Client ID와 Web 서비스 URL(https://kdyqkqh-prog.github.io) 등록 상태를 확인하세요.</small>';
+      el.classList.remove('hidden');
+    }
+    var sl = document.getElementById('statusLine');
+    if (sl) { sl.textContent = '⚠ ' + window.__navMapError; sl.classList.add('error'); }
+    if (window.__navOnAuthFail) window.__navOnAuthFail();
+  };
+</script>
+<script src="https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=4lnh8ymomc"
+  onerror="window.__navMapError='네이버 지도 스크립트를 불러오지 못했습니다. (네트워크 차단 또는 maps.js 응답 오류)';"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

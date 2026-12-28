@@ -1,8 +1,9 @@
 /* ============================================================
    제로 웹내비 — 테슬라 웹브라우저용 내비게이션
-   - 지도: Leaflet + OSM.de 타일(CSS 다크 필터), 대체 Esri Dark Gray Base
+   - 지도: 네이버 지도 JS API v3 (NCP Maps Web Dynamic Map, ncpKeyId) + 실시간 교통 레이어
    - 경로/교차로: OSRM (router.project-osrm.org)
    - 카메라: 공공데이터포털 전국무인교통단속카메라표준데이터 + OSM 보충
+   - 코너 1층 상가명: OpenStreetMap Overpass API / Photon 역지오코딩 (무료·키 없음)
    ============================================================ */
 (function () {
   'use strict';
@@ -17,31 +18,19 @@
   const NAV_BASE = location.origin + location.pathname.replace(/index\.html$/, '');
   const OSRM_PRIMARY = 'https://router.project-osrm.org/route/v1/driving/';
   const OSRM_FALLBACK = 'https://routing.openstreetmap.de/routed-car/route/v1/driving/';
-  // 밝은 지도 2종: Liberty(기본, 상세) ↔ Positron(심플 미니멀)
-  const MAP_STYLES = {
-    liberty: 'https://tiles.openfreemap.org/styles/liberty',
-    positron: 'https://tiles.openfreemap.org/styles/positron'
-  };
-  const RASTER_FALLBACK = {
-    liberty: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
-    positron: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png'
-  };
-  const MAP_ATTR_VECTOR = '&copy; <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> &copy; OpenStreetMap contributors';
-  const MAP_ATTR_RASTER = {
-    liberty: '&copy; OpenStreetMap contributors · OSM.de',
-    positron: '&copy; OpenStreetMap contributors · OSM.de'
-  };
-  const THEME_KEY = 'navTheme';
+  const OVERPASS_URL = 'https://overpass-api.de/api/interpreter';
+  const OVERPASS_FALLBACK = 'https://maps.mail.ru/osm/tools/overpass/api/interpreter';
   const $ = (id) => document.getElementById(id);
 
   const S = {
-    map: null, attribCtl: null,
-    theme: 'liberty', glLayer: null, glMap: null, glReady: false, glFailed: false, baseMode: null, rasterLayer: null,
-    userZoom: null, autoView: false, userZooming: false,
-    camLayer: null, corridorLayer: null, juncLayer: null, routeCase: null, routeLine: null, routePassed: null,
+    map: null, naverReady: false, mapFailed: false, mapErrorMsg: '', tilesLoaded: false,
+    trafficLayer: null, trafficOn: true, infoWin: null,
+    routeCase: null, routeLine: null, routePassed: null,
     posMarker: null, destMarker: null,
+    camMarkers: [], corridorMarkers: [], juncMarkers: [],
+    autoView: false, userZoom: null, userZooming: false,
     juncProgress: -1, progDrawn: -1, roadGeo: null, roadGeoBusy: false, roadGeoLastTry: 0, sbCollapsed: false,
-    camIndex: null, tiles: new Map(), tilePromises: new Map(), loadedCamCount: 0,
+    camIndex: null, tiles: new Map(), tilePromises: new Map(), loadedCamCount: 0, mapShown: 0,
     pos: { lat: HOME.lat, lng: HOME.lng, heading: 0, speed: null, source: 'fallback' },
     follow: true,
     route: null, progress: 0, navActive: false, destination: null,
@@ -51,8 +40,9 @@
     ss: { timer: null, seq: 0 },
     ann: { man: new Set(), cam: new Set(), over: new Set(), arrived: false },
     offRouteSince: 0, rerouting: false,
-    geoDenied: false, lastGeo: null, moveTimer: null,
-    toastTimer: null
+    geoDenied: false, lastGeo: null, moveTimer: null, zoomTimer: null,
+    toastTimer: null,
+    shopCache: new Map(), shopPending: new Map(), shopToken: 0, shopNet: { ovFail: 0 }
   };
 
   /* ---------------- 유틸 ---------------- */
@@ -162,182 +152,157 @@
     };
   }
 
-  /* ---------------- 지도 초기화 ---------------- */
+  // Web Mercator 픽셀 좌표 (줌 z에서 세계 크기 = 256 * 2^z). 네이버 지도 EPSG3857 타일과 동일.
+  const TILE_SIZE = 256;
+  function llToWorld(lat, lng, zoom) {
+    const s = TILE_SIZE * Math.pow(2, zoom);
+    const x = (lng + 180) / 360 * s;
+    const sin = Math.sin(lat * Math.PI / 180);
+    const y = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * s;
+    return { x: x, y: y };
+  }
+  function worldToLl(x, y, zoom) {
+    const s = TILE_SIZE * Math.pow(2, zoom);
+    const lng = x / s * 360 - 180;
+    const n = Math.PI - 2 * Math.PI * y / s;
+    const lat = 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+    return { lat: lat, lng: lng };
+  }
+
+  /* ---------------- 네이버 지도 초기화 ---------------- */
+  function toLatLng(lat, lng) { return new naver.maps.LatLng(lat, lng); }
+
+  function showMapError(msg) {
+    S.mapFailed = true;
+    S.mapErrorMsg = String(msg || '네이버 지도 오류');
+    const el = $('mapError');
+    if (el) {
+      el.innerHTML = '<b>🗺️ 네이버 지도 오류</b><span>' + esc(S.mapErrorMsg) + '</span>' +
+        '<small>NCP 콘솔 → Maps → Web Dynamic Map의 Client ID와 Web 서비스 URL(https://kdyqkqh-prog.github.io) 등록 상태, 네트워크를 확인하세요.</small>';
+      el.classList.remove('hidden');
+    }
+    updateStatusLine();
+  }
+  function onMapAuthFail() {
+    if (S.mapFailed) return;
+    showMapError(window.__navMapError || '네이버 지도 인증 실패 — Client ID와 웹 서비스 URL 등록을 확인하세요.');
+  }
+
   function posIcon(h) {
-    return L.divIcon({
-      className: 'pos-ico', iconSize: [48, 48], iconAnchor: [24, 24],
-      html: '<div class="pos-rot" style="transform:rotate(' + (h || 0) + 'deg)">' +
+    return {
+      content: '<div class="pos-ico"><div class="pos-rot" style="transform:rotate(' + (h || 0) + 'deg)">' +
         '<svg viewBox="0 0 48 48" width="48" height="48">' +
         '<circle cx="24" cy="24" r="19" fill="rgba(56,189,248,.18)" stroke="#38bdf8" stroke-width="2.5"/>' +
         '<path d="M24 9 L34 36 L24 30 L14 36 Z" fill="#38bdf8" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>' +
-        '</svg></div>'
-    });
+        '</svg></div></div>',
+      size: new naver.maps.Size(48, 48),
+      anchor: new naver.maps.Point(24, 24)
+    };
   }
   function destIcon() {
-    return L.divIcon({ className: 'dest-ico', iconSize: [46, 46], iconAnchor: [23, 23], html: '<div class="dest-pin">🏁</div>' });
+    return {
+      content: '<div class="dest-ico"><div class="dest-pin">🏁</div></div>',
+      size: new naver.maps.Size(46, 46),
+      anchor: new naver.maps.Point(23, 23)
+    };
   }
 
   function initMap() {
-    S.map = L.map('map', {
-      zoomControl: false, attributionControl: false, zoomSnap: 0.1, zoomDelta: 0.5, fadeAnimation: false
-    }).setView([HOME.lat, HOME.lng], 14);
-    S.attribCtl = L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(S.map);
-    addBaseMap();
-    S.camLayer = L.layerGroup().addTo(S.map);
-    S.corridorLayer = L.layerGroup().addTo(S.map);
-    S.juncLayer = L.layerGroup().addTo(S.map);
-    S.posMarker = L.marker([HOME.lat, HOME.lng], { icon: posIcon(0), interactive: false, keyboard: false, zIndexOffset: 900 }).addTo(S.map);
-    S.map.on('moveend', () => {
-      clearTimeout(S.moveTimer);
-      S.moveTimer = setTimeout(onMapMoveEnd, 220);
-    });
-    S.map.on('dragstart', () => { S.follow = false; updateRecenter(); });
-    // 사용자가 직접 줌아웃하면 추종 일시 해제(전체 경로 보기), 직접 확대하면 그 줌을 존중
-    S.map.on('zoomstart', () => { if (!S.autoView) S.userZooming = true; });
-    S.map.on('zoomend', () => {
-      if (!S.userZooming) return;
-      S.userZooming = false;
-      if (S.route && S.navActive) {
-        const base = drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed);
-        const z = S.map.getZoom();
-        if (z < base - 0.2) { S.follow = false; S.userZoom = null; }
-        else if (z > base) S.userZoom = z;
-      }
-      updateRecenter();
-    });
-  }
-
-  // 기본 지도: OpenFreeMap 무료 벡터 지도 (야간 Dark / 주간 Positron) + MapLibre GL.
-  // WebGL·MapLibre 로드에 실패하면 Esri Dark Gray(야간) / OSM.de(주간) 래스터 타일로 폴백.
-  function supportsWebGL() {
-    try {
-      const c = document.createElement('canvas');
-      return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl')));
-    } catch (e) { return false; }
-  }
-
-  function afterBaseLayerChanged() {
-    if (S.map) S.map.invalidateSize();
-  }
-
-  function useRasterFallback() {
-    if (!S.map) return;
-    if (S.rasterLayer) { S.map.removeLayer(S.rasterLayer); S.rasterLayer = null; }
-    const key = S.theme === 'positron' ? 'positron' : 'liberty';
-    S.rasterLayer = L.tileLayer(RASTER_FALLBACK[key], {
-      maxZoom: 19, maxNativeZoom: 19,
-      attribution: MAP_ATTR_RASTER[key]
-    }).addTo(S.map);
-    S.baseMode = 'raster';
-    afterBaseLayerChanged();
-  }
-
-  function dropGlLayer() {
-    if (!S.glLayer) return;
-    try { S.map.removeLayer(S.glLayer); } catch (e) { /* noop */ }
-    S.glLayer = null;
-    S.glMap = null;
-    S.glReady = false;
-  }
-
-  function onGlFail() {
-    if (S.glFailed || !S.glLayer || S.glReady) return;
-    S.glFailed = true;
-    console.warn('OpenFreeMap 벡터 지도 로드 실패 — 래스터 타일로 폴백');
-    dropGlLayer();
-    useRasterFallback();
-  }
-
-  function addGlLayer() {
-    if (S.glFailed || !window.maplibregl || !L.maplibreGL || !supportsWebGL()) {
-      S.glFailed = true;
-      useRasterFallback();
+    if (window.__navMapError) { showMapError(window.__navMapError); return; }
+    if (!window.naver || !naver.maps || typeof naver.maps.Map !== 'function') {
+      showMapError(window.__navMapError || '네이버 지도 스크립트를 불러오지 못했습니다. (네트워크 차단 또는 maps.js 응답 오류)');
       return;
     }
     try {
-      S.glLayer = L.maplibreGL({
-        style: MAP_STYLES[S.theme],
-        attribution: MAP_ATTR_VECTOR,
-        pane: 'tilePane'
-      });
-      S.glLayer.addTo(S.map);
-      S.glMap = S.glLayer.getMaplibreMap();
-      S.baseMode = 'vector';
-      S.glReady = false;
-      S.glMap.on('style.load', () => { S.glReady = true; });
-      S.glMap.on('load', () => { S.glReady = true; });
-      // setStyle 로 스타일만 바꿀 때(diff)는 'style.load' 대신 dataType:'style' data 이벤트가 온다.
-      S.glMap.on('data', (e) => { if (e && e.dataType === 'style') S.glReady = true; });
-      S.glMap.on('idle', () => { S.glReady = true; });
-      setTimeout(() => { if (S.glLayer && !S.glReady) onGlFail(); }, 12000);
+      const mapOpts = {
+        center: new naver.maps.LatLng(HOME.lat, HOME.lng),
+        zoom: 15,
+        mapTypeId: naver.maps.MapTypeId ? naver.maps.MapTypeId.NORMAL : 'normal',
+        zoomControl: false, mapTypeControl: false, scaleControl: false, mapDataControl: false,
+        logoControl: true,
+        logoControlOptions: { position: (naver.maps.Position && naver.maps.Position.TOP_RIGHT != null) ? naver.maps.Position.TOP_RIGHT : 3 },
+        minZoom: 6, maxZoom: 20
+      };
+      S.map = new naver.maps.Map('map', mapOpts);
+      S.naverReady = true;
     } catch (e) {
-      console.error('maplibre init failed', e);
-      S.glFailed = true;
-      dropGlLayer();
-      useRasterFallback();
+      console.error('naver map init failed', e);
+      showMapError('네이버 지도 초기화 실패: ' + (e && e.message ? e.message : e));
+      return;
     }
+
+    S.infoWin = new naver.maps.InfoWindow({
+      content: '', maxWidth: 340, borderWidth: 0, backgroundColor: 'transparent',
+      disableAnchor: true, pixelOffset: new naver.maps.Point(0, -44), disableAutoPan: false
+    });
+
+    // 실시간 교통 레이어 — 기본 ON
+    try {
+      if (naver.maps.TrafficLayer) {
+        S.trafficLayer = new naver.maps.TrafficLayer();
+        if (S.trafficOn) S.trafficLayer.setMap(S.map);
+      }
+    } catch (e) { console.warn('traffic layer init failed', e); }
+    setTrafficUI();
+
+    try {
+      S.posMarker = new naver.maps.Marker({
+        position: new naver.maps.LatLng(HOME.lat, HOME.lng), map: S.map, icon: posIcon(0),
+        clickable: false, zIndex: 900
+      });
+    } catch (e) { console.warn('pos marker init failed', e); }
+
+    naver.maps.Event.addListener(S.map, 'dragstart', () => { S.follow = false; updateRecenter(); });
+    naver.maps.Event.addListener(S.map, 'idle', () => {
+      S.tilesLoaded = true;
+      clearTimeout(S.moveTimer);
+      S.moveTimer = setTimeout(onMapMoveEnd, 220);
+    });
+    naver.maps.Event.addListener(S.map, 'tilesloaded', () => { S.tilesLoaded = true; });
+    naver.maps.Event.addListener(S.map, 'zoom_changed', onMapZoomChanged);
+    naver.maps.Event.addListener(S.map, 'click', () => { if (S.infoWin) S.infoWin.close(); });
+    setTimeout(() => {
+      if (S.naverReady && !S.mapFailed && !S.tilesLoaded) setStatus('네이버 지도 타일 로딩 지연 — 네트워크 확인');
+    }, 9000);
   }
 
-  function addBaseMap() {
-    addGlLayer();
+  function onMapZoomChanged() {
+    if (S.autoView) return;
+    clearTimeout(S.zoomTimer);
+    S.zoomTimer = setTimeout(() => {
+      if (!S.map || S.mapFailed) return;
+      if (S.route && S.navActive) {
+        const base = drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed);
+        const z = S.map.getZoom();
+        if (z < base) { S.follow = false; S.userZoom = null; }
+        else if (z > base) S.userZoom = z;
+        updateRecenter();
+      }
+    }, 320);
   }
 
-  function setBaseStyle() {
-    if (S.glLayer && S.glMap && !S.glFailed) {
-      S.glReady = false;
-      try { S.glMap.setStyle(MAP_STYLES[S.theme]); } catch (e) { onGlFail(); return; }
-      setTimeout(() => { if (S.glLayer && !S.glReady) onGlFail(); }, 12000);
-    } else {
-      useRasterFallback();
-    }
-  }
-
-  /* ---------------- 지도 스타일: Liberty(상세) ↔ Positron(심플) ---------------- */
-  // 예전 저장값 호환: 'dark' → liberty, 'light' → positron, 없음/기타 → liberty(기본)
-  function normalizeTheme(t) {
-    if (t === 'positron' || t === 'light') return 'positron';
-    return 'liberty';
-  }
-
-  function routeColors() {
-    // Liberty·Positron 둘 다 밝은 톤 → 선명한 네비 블루 본선 + 흰 외곽선
-    return { line: '#0066ff', 'case': '#ffffff' };
-  }
-
-  function applyTheme(theme, opts) {
-    opts = opts || {};
-    S.theme = normalizeTheme(theme);
-    const simple = S.theme === 'positron';
-    // 두 스타일 모두 밝은 지도 → 라이트 카드 테마 고정
-    if (document.body) document.body.classList.add('theme-light');
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', '#f1f5f9');
-    const btn = $('btnTheme');
-    if (btn) {
-      const lbl = $('themeLbl');
-      if (lbl) lbl.textContent = simple ? '상세' : '심플';
-      btn.title = simple ? '지금 심플(Positron) 지도 · 누르면 상세(Liberty)' : '지금 상세(Liberty) 지도 · 누르면 심플(Positron)';
-      btn.setAttribute('aria-label', btn.title);
-    }
-    try { localStorage.setItem(THEME_KEY, S.theme); } catch (e) { /* noop */ }
-    const rc = routeColors();
-    if (S.routeCase) S.routeCase.setStyle({ color: rc['case'] });
-    if (S.routeLine) S.routeLine.setStyle({ color: rc.line });
-    if (S.routePassed) S.routePassed.setStyle({ color: '#3b4252' });
-    if (!opts.mapNotReady) setBaseStyle();
-  }
-
-  function toggleTheme() {
-    applyTheme(S.theme === 'positron' ? 'liberty' : 'positron');
+  // 네이버 지도 뷰를 즉시(애니메이션 없이) 이동·줌
+  function mapSetView(lat, lng, zoom) {
+    if (!S.map || S.mapFailed) return;
+    const z = clamp(Math.round(zoom == null ? S.map.getZoom() : zoom), 1, 21);
+    S.autoView = true;
+    try {
+      const c = new naver.maps.LatLng(lat, lng);
+      if (typeof S.map.updateBy === 'function') {
+        S.map.updateBy(c, z);
+      } else {
+        if (S.map.getZoom() !== z) S.map.setZoom(z, false);
+        S.map.setCenter(c);
+      }
+    } catch (e) { console.warn('mapSetView failed', e); }
+    finally { S.autoView = false; }
   }
 
   /* ---------------- 클로즈업 주행 뷰 ---------------- */
-  // 속도별 추종 줌: 저속 ~17.8(골목·건물 큼직) → 70km/h+ ~16.5(살짝 완만)
+  // 네이버 지도 줌(정수): 기존 Leaflet 17.8(≤50km/h) → 18, 16.5(≥70km/h) → 17
   function drivingZoom(speedKmh) {
     const sp = (speedKmh == null || isNaN(speedKmh)) ? 0 : speedKmh;
-    if (sp <= 50) return 17.8;
-    if (sp >= 70) return 16.5;
-    return 17.8 + (16.5 - 17.8) * ((sp - 50) / 20);
+    return sp < 60 ? 18 : 17;
   }
 
   function followZoomFor(speedKmh) {
@@ -345,17 +310,36 @@
     return S.userZoom != null ? Math.max(base, S.userZoom) : base;
   }
 
-  // 내 차를 화면 세로 67% 지점(아래 1/3)에 두고, 헤딩 방향(동/서)으로 살짝 앞쪽을 본다.
+  // 내 차를 화면 세로 67.5% 지점(아래 1/3)에 두고, 헤딩 방향(동/서)으로 살짝 앞쪽을 본다.
   function applyFollowView(lat, lng, zoom) {
-    if (!S.map) return;
-    const size = S.map.getSize();
-    const carPix = S.map.project([lat, lng], zoom);
+    if (!S.map || S.mapFailed) return;
+    let W = window.innerWidth, H = window.innerHeight;
+    try {
+      const size = S.map.getSize ? S.map.getSize() : null;
+      if (size && size.width && size.height) { W = size.width; H = size.height; }
+    } catch (e) { /* noop */ }
+    const z = clamp(Math.round(zoom), 6, 20);
     const hdg = ((S.pos.heading || 0) + 360) % 360;
-    const side = Math.sin(hdg * Math.PI / 180) * size.y * 0.06; // 진행 방향 쪽으로 약간 앞쪽
-    const center = S.map.unproject(L.point(carPix.x + side, carPix.y - size.y * 0.175), zoom);
-    S.autoView = true;
-    S.map.setView(center, zoom, { animate: false });
-    S.autoView = false;
+    const side = Math.sin(hdg * Math.PI / 180) * H * 0.06; // 진행 방향 쪽으로 약간 앞쪽
+    const car = llToWorld(lat, lng, z);
+    const center = worldToLl(car.x + side, car.y - H * 0.175, z);
+    mapSetView(center.lat, center.lng, z);
+  }
+
+  // 현재 지도 화면의 위·경도 경계 (padFrac 만큼 여유)
+  function viewBox(padFrac) {
+    const b = S.map.getBounds();
+    const mn = b.getMin(), mx = b.getMax();
+    const s = mn.lat(), n = mx.lat(), w = mn.lng(), e = mx.lng();
+    const dy = (n - s) * (padFrac || 0), dx = (e - w) * (padFrac || 0);
+    return { south: s - dy, north: n + dy, west: w - dx, east: e + dx, centerLat: (s + n) / 2, centerLng: (w + e) / 2 };
+  }
+
+  function clearMarkerList(list) {
+    for (let i = 0; i < list.length; i++) {
+      try { list[i].setMap(null); } catch (e) { /* noop */ }
+    }
+    list.length = 0;
   }
 
   /* ---------------- 카메라 타일 ---------------- */
@@ -404,11 +388,11 @@
   }
 
   async function onMapMoveEnd() {
-    if (!S.camIndex) return;
+    if (!S.camIndex || !S.map || S.mapFailed) return;
     const z = S.map.getZoom();
-    const b = S.map.getBounds();
     if (z >= 12.5) {
-      const keys = tileKeysForBox(b.getSouth(), b.getNorth(), b.getWest(), b.getEast());
+      const b = viewBox(0);
+      const keys = tileKeysForBox(b.south, b.north, b.west, b.east);
       const need = keys.filter((k) => !S.tiles.has(k)).slice(0, 60);
       if (need.length) await Promise.all(need.map(ensureTile));
     }
@@ -426,34 +410,48 @@
 
   function camIcon(c, small, inRoute) {
     const lim = c[2], t = c[3];
+    let html;
     if (t === 3) {
-      return L.divIcon({ className: 'cam-ico', html: '<div class="cam-dot"></div>', iconSize: [48, 48], iconAnchor: [24, 24], popupAnchor: [0, -10] });
+      html = '<div class="cam-ico"><div class="cam-dot"></div></div>';
+    } else {
+      const cls = ['cam-badge', 't' + t];
+      if (small) cls.push('small');
+      if (inRoute) cls.push('inroute');
+      let txt;
+      if (lim > 0) txt = String(lim);
+      else { cls.push('nolim'); txt = (t === 2 ? '구간' : '📷'); }
+      html = '<div class="cam-ico"><div class="' + cls.join(' ') + '">' + txt + '</div></div>';
     }
-    const cls = ['cam-badge', 't' + t];
-    if (small) cls.push('small');
-    if (inRoute) cls.push('inroute');
-    let txt;
-    if (lim > 0) txt = String(lim);
-    else { cls.push('nolim'); txt = (t === 2 ? '구간' : '📷'); }
-    return L.divIcon({ className: 'cam-ico', html: '<div class="' + cls.join(' ') + '">' + txt + '</div>', iconSize: [48, 48], iconAnchor: [24, 24], popupAnchor: [0, -18] });
+    return {
+      content: html,
+      size: new naver.maps.Size(48, 48),
+      anchor: new naver.maps.Point(24, 24)
+    };
+  }
+
+  function openCamPopup(marker, c) {
+    if (!S.infoWin || !S.map) return;
+    try {
+      S.infoWin.setContent(camPopup(c));
+      S.infoWin.open(S.map, marker);
+    } catch (e) { /* noop */ }
   }
 
   function renderMapCameras() {
-    if (!S.camLayer) return;
-    S.camLayer.clearLayers();
+    clearMarkerList(S.camMarkers);
     S.mapShown = 0;
-    if (!S.camShow || !S.camIndex) { updateStatusLine(); return; }
+    if (!S.camShow || !S.camIndex || !S.map || S.mapFailed) { updateStatusLine(); return; }
     const zoom = S.map.getZoom();
     if (zoom < 12.5) { updateStatusLine(); return; }
-    const b = S.map.getBounds().pad(0.02);
-    const center = S.map.getCenter();
+    const b = viewBox(0.02);
+    const centerLat = b.centerLat, centerLng = b.centerLng;
     const maxN = zoom < 14.5 ? 140 : zoom < 16 ? 260 : zoom < 17.5 ? 420 : 600;
     const includeSlow = zoom >= 16;
     const cand = [];
     S.tiles.forEach((arr) => {
       for (let i = 0; i < arr.length; i++) {
         const c = arr[i];
-        if (c[0] < b.getSouth() || c[0] > b.getNorth() || c[1] < b.getWest() || c[1] > b.getEast()) continue;
+        if (c[0] < b.south || c[0] > b.north || c[1] < b.west || c[1] > b.east) continue;
         if (!includeSlow && c[3] === 3) continue;
         if (!includeSlow && c[2] <= 0 && c[3] !== 2) continue;
         cand.push(c);
@@ -462,32 +460,36 @@
     cand.sort((a, b2) => {
       const pa = a[3] === 3 ? 1 : 0, pb = b2[3] === 3 ? 1 : 0;
       if (pa !== pb) return pa - pb;
-      return hav(a[0], a[1], center.lat, center.lng) - hav(b2[0], b2[1], center.lat, center.lng);
+      return hav(a[0], a[1], centerLat, centerLng) - hav(b2[0], b2[1], centerLat, centerLng);
     });
     const list = cand.slice(0, maxN);
     const small = zoom < 15.5;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      const m = L.marker([c[0], c[1]], { icon: camIcon(c, small, false), keyboard: false });
-      m.bindPopup(camPopup(c));
-      S.camLayer.addLayer(m);
+      const mk = new naver.maps.Marker({
+        position: toLatLng(c[0], c[1]), map: S.map, icon: camIcon(c, small, false),
+        zIndex: c[3] === 3 ? 300 : 420
+      });
+      naver.maps.Event.addListener(mk, 'click', () => openCamPopup(mk, c));
+      S.camMarkers.push(mk);
     }
     S.mapShown = list.length;
     updateStatusLine();
   }
 
   function drawCorridorMarkers() {
-    if (!S.corridorLayer) return;
-    S.corridorLayer.clearLayers();
-    if (!S.route || !S.camShow) return;
+    clearMarkerList(S.corridorMarkers);
+    if (!S.route || !S.camShow || !S.map || S.mapFailed) return;
     const list = (S.route.corridor || []).slice(0, 500);
     const small = S.map.getZoom() < 15.5;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       const arr = [c.lat, c.lng, c.lim, c.type, c.cnt, c.name];
-      const m = L.marker([c.lat, c.lng], { icon: camIcon(arr, small, true), keyboard: false });
-      m.bindPopup(camPopup(arr));
-      S.corridorLayer.addLayer(m);
+      const mk = new naver.maps.Marker({
+        position: toLatLng(c.lat, c.lng), map: S.map, icon: camIcon(arr, small, true), zIndex: 460
+      });
+      naver.maps.Event.addListener(mk, 'click', () => openCamPopup(mk, arr));
+      S.corridorMarkers.push(mk);
     }
   }
 
@@ -495,6 +497,14 @@
   function setStatus(text) { $('statusLine').textContent = text; }
 
   function updateStatusLine() {
+    const el = $('statusLine');
+    if (!el) return;
+    if (S.mapErrorMsg) {
+      el.textContent = '⚠ ' + S.mapErrorMsg;
+      el.classList.add('error');
+      return;
+    }
+    el.classList.remove('error');
     const parts = [];
     if (S.camIndex) parts.push('카메라 ' + S.camIndex.total.toLocaleString('ko-KR') + '대');
     else parts.push('카메라 불러오는 중…');
@@ -503,7 +513,7 @@
     if (S.pos.source === 'gps') parts.push('GPS 추적 중');
     else if (S.geoDenied) parts.push('위치 권한 없음 · 우리집 기준');
     else parts.push(S.route ? '출발지: 우리집' : '위치 확인 중…');
-    $('statusLine').textContent = parts.join(' · ');
+    el.textContent = parts.join(' · ');
   }
 
   function toast(msg, ms) {
@@ -650,12 +660,15 @@
       maneuvers.push({
         idx: i,
         dist: pm.dist,
+        lat: m.location[1],
+        lng: m.location[0],
         type: m.type,
         modifier: m.modifier || 'straight',
         exit: m.exit,
         road: (st.name || prev.name || '').trim(),
         ref: st.ref || prev.ref || '',
-        junctions: junctions
+        junctions: junctions,
+        shop: undefined
       });
     }
     let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
@@ -707,9 +720,20 @@
       S.ann = { man: new Set(), cam: new Set(), over: new Set(), arrived: false };
       S.offRouteSince = 0;
       drawRoute(route);
-      if (S.destMarker) S.map.removeLayer(S.destMarker);
-      S.destMarker = L.marker([dest.lat, dest.lng], { icon: destIcon(), keyboard: false, zIndexOffset: 800 }).addTo(S.map);
-      S.destMarker.bindPopup('<div class="pop"><b>' + esc(dest.name || '목적지') + '</b><div class="pop-sub">도착지</div></div>');
+      if (S.destMarker) { try { S.destMarker.setMap(null); } catch (e) { /* noop */ } S.destMarker = null; }
+      if (S.map && !S.mapFailed && window.naver && naver.maps) {
+        try {
+          S.destMarker = new naver.maps.Marker({
+            position: toLatLng(dest.lat, dest.lng), map: S.map, icon: destIcon(), zIndex: 800
+          });
+          const dname = dest.name || '목적지';
+          naver.maps.Event.addListener(S.destMarker, 'click', () => {
+            if (!S.infoWin) return;
+            S.infoWin.setContent('<div class="pop"><b>' + esc(dname) + '</b><div class="pop-sub">도착지</div></div>');
+            S.infoWin.open(S.map, S.destMarker);
+          });
+        } catch (e) { /* noop */ }
+      }
       fitRoute(route);
       updateTurnCard();
       updateBottomBar();
@@ -723,6 +747,7 @@
       }
       setStatus('경로 완료 · 경로 주변 카메라 불러오는 중…');
       loadRouteCameras(route);
+      prefetchShops(route);
       if (!S.sim.on) speak('경로를 안내합니다. ' + (dest.name || '목적지') + '까지 ' + fmtDist(route.totalDist) + '입니다.');
       closeDrawer();
       return route;
@@ -743,17 +768,35 @@
   }
 
   function drawRoute(route) {
-    if (S.routeCase) { S.map.removeLayer(S.routeCase); S.routeCase = null; }
-    if (S.routeLine) { S.map.removeLayer(S.routeLine); S.routeLine = null; }
-    if (S.routePassed) { S.map.removeLayer(S.routePassed); S.routePassed = null; }
-    const rc = routeColors();
-    // 굵고 선명한 경로선: 흰 외곽선 15px + 네비 블루 본선 10px, 지나간 구간은 차콜 회색 #3b4252
-    S.routeCase = L.polyline(route.line, { color: rc['case'], weight: 15, opacity: 0.98, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
-    S.routeLine = L.polyline(route.line, { color: rc.line, weight: 10, opacity: 1, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
-    S.routePassed = L.polyline([], { color: '#3b4252', weight: 10, opacity: 1, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
+    if (S.routeCase) { try { S.routeCase.setMap(null); } catch (e) { /* noop */ } S.routeCase = null; }
+    if (S.routeLine) { try { S.routeLine.setMap(null); } catch (e) { /* noop */ } S.routeLine = null; }
+    if (S.routePassed) { try { S.routePassed.setMap(null); } catch (e) { /* noop */ } S.routePassed = null; }
     S.progDrawn = -1;
+    if (!S.map || S.mapFailed || !window.naver || !naver.maps) return;
+    const rc = routeColors();
+    try {
+      const path = route.line.map((p) => toLatLng(p[0], p[1]));
+      // 굵고 선명한 경로선: 흰 외곽선 15px + 네비 블루 본선 10px, 지나간 구간은 차콜 회색 #3b4252
+      S.routeCase = new naver.maps.Polyline({
+        map: S.map, path: path, strokeColor: rc['case'], strokeWeight: 15, strokeOpacity: 0.98,
+        strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 10
+      });
+      S.routeLine = new naver.maps.Polyline({
+        map: S.map, path: path, strokeColor: rc.line, strokeWeight: 10, strokeOpacity: 1,
+        strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 11
+      });
+      S.routePassed = new naver.maps.Polyline({
+        map: S.map, path: [], strokeColor: '#3b4252', strokeWeight: 10, strokeOpacity: 1,
+        strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 12
+      });
+    } catch (e) { console.warn('drawRoute failed', e); }
     updateRouteProgress();
     renderJunctionMarkers(true);
+  }
+
+  function routeColors() {
+    // 밝은 네이버 지도 → 선명한 네비 블루 본선 + 흰 외곽선
+    return { line: '#0066ff', 'case': '#ffffff' };
   }
 
   // 지나간 경로 구간(#3b4252)을 현재 진행 지점까지 채운다.
@@ -762,7 +805,7 @@
     const prog = clamp(S.progress, 0, S.route.totalDist);
     if (S.progDrawn === prog) return;
     S.progDrawn = prog;
-    if (prog < 1) { S.routePassed.setLatLngs([]); return; }
+    if (prog < 1) { try { S.routePassed.setPath([]); } catch (e) { /* noop */ } return; }
     const line = S.route.line, cum = S.route.cum;
     let lo = 0, hi = cum.length - 1;
     while (lo < hi - 1) {
@@ -774,24 +817,25 @@
     const seg = cum[hi] - cum[lo];
     const t = seg > 0 ? clamp((prog - cum[lo]) / seg, 0, 1) : 0;
     pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-    S.routePassed.setLatLngs(pts);
+    try { S.routePassed.setPath(pts.map((p) => toLatLng(p[0], p[1]))); } catch (e) { /* noop */ }
   }
 
   // 아직 지나지 않은 중간 교차로에 빨간 ✕ 핀
   function juncIcon() {
-    return L.divIcon({
-      className: 'junc-ico', iconSize: [26, 26], iconAnchor: [13, 13],
-      html: '<div class="junc-pin"><svg viewBox="0 0 26 26" width="26" height="26">' +
+    return {
+      content: '<div class="junc-ico"><div class="junc-pin"><svg viewBox="0 0 26 26" width="26" height="26">' +
         '<circle cx="13" cy="13" r="11" fill="#e5484d" stroke="#fff" stroke-width="2"/>' +
-        '<path d="M8.5 8.5 L17.5 17.5 M17.5 8.5 L8.5 17.5" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/></svg></div>'
-    });
+        '<path d="M8.5 8.5 L17.5 17.5 M17.5 8.5 L8.5 17.5" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/></svg></div></div>',
+      size: new naver.maps.Size(26, 26),
+      anchor: new naver.maps.Point(13, 13)
+    };
   }
 
   function renderJunctionMarkers(force) {
-    if (!S.juncLayer) return;
+    if (!S.map || S.mapFailed) return;
     if (!force && S.route && Math.abs(S.juncProgress - S.progress) < 3) return;
     S.juncProgress = S.progress;
-    S.juncLayer.clearLayers();
+    clearMarkerList(S.juncMarkers);
     if (!S.route || !S.navActive) return;
     const ms = S.route.maneuvers || [];
     const list = [];
@@ -806,21 +850,35 @@
       if (m.dist - S.progress > 2600) break;
     }
     for (let i = 0; i < list.length; i++) {
-      const mk = L.marker([list[i].lat, list[i].lng], { icon: juncIcon(), interactive: false, keyboard: false, zIndexOffset: 600 });
-      S.juncLayer.addLayer(mk);
+      const mk = new naver.maps.Marker({
+        position: toLatLng(list[i].lat, list[i].lng), map: S.map, icon: juncIcon(),
+        clickable: false, zIndex: 600
+      });
+      S.juncMarkers.push(mk);
     }
   }
 
   function fitRoute(route) {
-    const b = L.latLngBounds(route.line);
-    const portrait = window.innerWidth < 760 || (window.innerHeight > window.innerWidth);
-    const pad = portrait ? { topLeft: [10, 240], bottomRight: [10, 120] } : { topLeft: [90, 320], bottomRight: [100, 90] };
-    S.autoView = true;
-    S.map.fitBounds(b, { paddingTopLeft: pad.topLeft, paddingBottomRight: pad.bottomRight, animate: false });
-    S.autoView = false;
     S.follow = true;
     S.userZoom = null;
     updateRecenter();
+    if (!S.map || S.mapFailed) return;
+    const bb = route.bbox;
+    const portrait = window.innerWidth < 760 || (window.innerHeight > window.innerWidth);
+    const padL = portrait ? 10 : 90, padR = portrait ? 10 : 100, padT = portrait ? 240 : 320, padB = portrait ? 120 : 90;
+    const W = window.innerWidth, H = window.innerHeight;
+    const availW = Math.max(120, W - padL - padR), availH = Math.max(120, H - padT - padB);
+    const sw = llToWorld(bb.minLat, bb.minLng, 0), ne = llToWorld(bb.maxLat, bb.maxLng, 0);
+    const spanX = Math.max(1e-9, Math.abs(ne.x - sw.x)), spanY = Math.max(1e-9, Math.abs(sw.y - ne.y));
+    let z = Math.floor(Math.log2(Math.min(availW / spanX, availH / spanY)));
+    z = clamp(z, 6, 18);
+    const k = Math.pow(2, z);
+    const bcx = (sw.x + ne.x) / 2 * k, bcy = (sw.y + ne.y) / 2 * k;
+    // 여유 패딩 영역의 중심에 경로 중심이 오도록 지도 중심을 보정
+    const cx = bcx + (padR - padL) / 2;
+    const cy = bcy + (padB - padT) / 2;
+    const center = worldToLl(cx, cy, z);
+    mapSetView(center.lat, center.lng, z);
   }
 
   async function loadRouteCameras(route) {
@@ -851,6 +909,157 @@
     drawCorridorMarkers();
     updateCameraHud(S.sim.on ? S.sim.speed : S.pos.speed);
     if (S.route === route) updateStatusLine();
+  }
+
+  /* ---------------- 코너 1층 상가명 (Overpass / Photon, 무료·비밀키 없음) ---------------- */
+  const SHOP_PREFER_AMENITY = new Set([
+    'cafe', 'restaurant', 'fast_food', 'convenience', 'pharmacy', 'bank', 'atm', 'ice_cream',
+    'bar', 'pub', 'food_court', 'biergarten', 'fuel', 'clinic', 'dentist', 'doctors', 'veterinary', 'post_office'
+  ]);
+  const SHOP_SKIP_AMENITY = new Set([
+    'parking', 'toilets', 'bus_station', 'bicycle_parking', 'charging_station', 'telephone',
+    'waste_basket', 'bench', 'shelter', 'drinking_water', 'vending_machine', 'recycling',
+    'clock', 'fountain', 'smoking_area', 'grave_yard', 'cemetery', 'bicycle_rental', 'taxi'
+  ]);
+  const SHOP_BAD_NAME = /(아파트|빌라|주차장|화장실|정류장|버스정류소|지하보도|육교|공영주차)/;
+
+  function fetchWithTimeout(url, opts, ms) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* noop */ } }, ms);
+    const o = Object.assign({}, opts || {}, { signal: ctl.signal });
+    return fetch(url, o).then((r) => {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).finally(() => clearTimeout(timer));
+  }
+
+  function overpassQuery(lat, lng) {
+    const around = 'around:45,' + lat.toFixed(6) + ',' + lng.toFixed(6);
+    return '[out:json][timeout:6];(' +
+      'nwr(' + around + ')["name"]["shop"];' +
+      'nwr(' + around + ')["name"]["amenity"];' +
+      'nwr(' + around + ')["name"]["office"];' +
+      'nwr(' + around + ')["name"]["craft"];' +
+      ');out center 40;';
+  }
+
+  function scoreShopCandidate(name, dist, kind, prefer) {
+    if (!name || name.length > 22) return null;
+    if (SHOP_BAD_NAME.test(name)) return null;
+    if (dist > 48) return null;
+    return { name: name, dist: Math.round(dist), kind: kind, score: dist + (prefer ? 0 : 28) };
+  }
+
+  function pickShopFromOverpass(elements, lat, lng) {
+    let best = null;
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i], t = el.tags || {};
+      const plat = el.lat != null ? el.lat : (el.center && el.center.lat);
+      const plon = el.lon != null ? el.lon : (el.center && el.center.lon);
+      if (plat == null || plon == null) continue;
+      const am = t.amenity || '';
+      if (SHOP_SKIP_AMENITY.has(am)) continue;
+      const dist = hav(lat, lng, plat, plon);
+      const prefer = !!t.shop || !!t.craft || SHOP_PREFER_AMENITY.has(am);
+      const kind = t.shop ? 'shop=' + t.shop : (am ? 'amenity=' + am : (t.office ? 'office=' + t.office : (t.craft ? 'craft=' + t.craft : '')));
+      const cand = scoreShopCandidate((t.name || '').trim(), dist, kind, prefer);
+      if (cand && (!best || cand.score < best.score)) best = cand;
+    }
+    return best ? { name: best.name, dist: best.dist, kind: best.kind } : null;
+  }
+
+  function pickShopFromPhoton(features, lat, lng) {
+    let best = null;
+    for (let i = 0; i < features.length; i++) {
+      const f = features[i] || {};
+      const p = f.properties || {};
+      const c = f.geometry && f.geometry.coordinates;
+      if (!c) continue;
+      const key = p.osm_key || '';
+      if (key !== 'shop' && key !== 'amenity' && key !== 'office' && key !== 'craft') continue;
+      if (key === 'amenity' && SHOP_SKIP_AMENITY.has(p.osm_value || '')) continue;
+      const dist = hav(lat, lng, c[1], c[0]);
+      const prefer = key === 'shop' || key === 'craft' || SHOP_PREFER_AMENITY.has(p.osm_value || '');
+      const cand = scoreShopCandidate(String(p.name || '').trim(), dist, key + '=' + (p.osm_value || ''), prefer);
+      if (cand && (!best || cand.score < best.score)) best = cand;
+    }
+    return best ? { name: best.name, dist: best.dist, kind: best.kind } : null;
+  }
+
+  async function photonShop(lat, lng) {
+    const u = 'https://photon.komoot.io/reverse?lat=' + lat.toFixed(6) + '&lon=' + lng.toFixed(6) + '&limit=5';
+    const d = await fetchWithTimeout(u, {}, 4000);
+    return pickShopFromPhoton((d && d.features) || [], lat, lng);
+  }
+
+  function lookupShop(lat, lng) {
+    const k = lat.toFixed(5) + ',' + lng.toFixed(5);
+    if (S.shopCache.has(k)) return Promise.resolve(S.shopCache.get(k));
+    if (S.shopPending.has(k)) return S.shopPending.get(k);
+    const p = (async () => {
+      let shop = null;
+      if (S.shopNet.ovFail < 2) {
+        const q = encodeURIComponent(overpassQuery(lat, lng));
+        try {
+          const d = await fetchWithTimeout(OVERPASS_URL + '?data=' + q, {}, 6000);
+          S.shopNet.ovFail = 0;
+          shop = pickShopFromOverpass((d && d.elements) || [], lat, lng);
+        } catch (e) {
+          S.shopNet.ovFail++;
+          if (S.shopNet.ovFail < 2) {
+            try {
+              const d2 = await fetchWithTimeout(OVERPASS_FALLBACK + '?data=' + q, {}, 6000);
+              shop = pickShopFromOverpass((d2 && d2.elements) || [], lat, lng);
+              S.shopNet.ovFail = 0;
+            } catch (e2) { /* 조용히 무시 */ }
+          }
+        }
+      }
+      if (!shop) {
+        try { shop = await photonShop(lat, lng); } catch (e) { /* 조용히 무시 */ }
+      }
+      S.shopCache.set(k, shop);
+      return shop;
+    })().finally(() => { S.shopPending.delete(k); });
+    S.shopPending.set(k, p);
+    return p;
+  }
+
+  // 경로 계산 직후, 가까운 앞쪽 회전 지점부터 순차 조회 → 턴 카드 부제·음성에 반영
+  function prefetchShops(route) {
+    const token = ++S.shopToken;
+    const ms = route.maneuvers || [];
+    (async () => {
+      let count = 0;
+      for (let i = 0; i < ms.length && count < 30; i++) {
+        if (token !== S.shopToken || S.route !== route || !S.navActive) return;
+        const m = ms[i];
+        if (!m || m.type === 'arrive' || m.lat == null || m.lng == null) continue;
+        count++;
+        let shop = null;
+        try { shop = await lookupShop(m.lat, m.lng); } catch (e) { shop = null; }
+        if (token !== S.shopToken || S.route !== route) return;
+        m.shop = shop || false;
+        if (S.navActive) {
+          const next = findNextManeuver(S.progress);
+          if (next === m) updateTurnCard();
+        }
+        await new Promise((r) => setTimeout(r, 120));
+      }
+    })();
+  }
+
+  function shopSpot(sh) {
+    return sh.dist <= 25 ? sh.name + ' 코너' : sh.name + ' 앞';
+  }
+
+  // 턴 카드 부제용 상가 문구: "스타벅스 앞 우회전" / "컴포즈커피 코너 좌회전"
+  function shopPhrase(m, desc) {
+    const sh = m && m.shop;
+    if (!sh || !sh.name) return '';
+    if (desc && desc.kind === 'straight') return sh.name + ' 앞 직진';
+    const verb = (desc && desc.verb) || '';
+    return shopSpot(sh) + ' ' + verb;
   }
 
   /* ---------------- 다음 회전 카드 ---------------- */
@@ -1019,9 +1228,11 @@
     } else if (desc.kind === 'straight') {
       main = k > 0 ? (k + 1) + '번째 블록 직진' : '계속 직진';
       if (next.road) main += ' · ' + next.road;
+      sub = shopPhrase(next, desc);
     } else {
       main = blockManeuverText(desc, k).screen;
       if (next.road) main += ' · ' + next.road;
+      sub = shopPhrase(next, desc);
     }
     // 지나칠 교차로: 가까운 3곳까지, 목록은 먼 곳(위) → 가까운 곳(아래) 순
     const shown = ahead.slice(0, 3).reverse();
@@ -1057,13 +1268,25 @@
   function speakManeuver(next, desc, k, d, th) {
     const near = th === 30;
     const dd = Math.max(10, Math.round(d / 10) * 10) + '미터 앞';
+    const lead = near ? '잠시 후, ' : dd + ', ';
+    const sh = next && next.shop && next.shop.name ? next.shop : null;
     let phrase;
     if (desc.kind === 'arrive') {
       phrase = near ? '목적지에 도착했습니다.' : '목적지가 ' + fmtDist(d) + ' 앞입니다.';
     } else if (desc.kind === 'straight') {
-      phrase = near ? '계속 직진입니다.' : dd + ', 계속 직진입니다.';
+      if (sh) phrase = lead + shopSpot(sh) + (sh.dist <= 25 ? '를 지나 ' : '을 지나 ') + '계속 직진입니다.';
+      else phrase = near ? '계속 직진입니다.' : dd + ', 계속 직진입니다.';
+    } else if (sh) {
+      const spot = shopSpot(sh);
+      if (k === 0) {
+        phrase = lead + spot + '에서 ' + desc.verb + '입니다.';
+      } else {
+        const withSide = !!(desc.side && desc.verb !== '유턴' && desc.verb.indexOf(desc.side) < 0);
+        const block = (withSide ? desc.side + ' ' : '') + (k + 1) + '번째 블록';
+        phrase = lead + block + ', ' + spot + '에서 ' + desc.verb + '입니다.';
+      }
     } else {
-      phrase = (near ? '잠시 후, ' : dd + ', ') + blockManeuverText(desc, k).voice + '입니다.';
+      phrase = near ? blockManeuverText(desc, k).voice + '입니다.' : lead + blockManeuverText(desc, k).voice + '입니다.';
     }
     speak(phrase);
   }
@@ -1213,24 +1436,31 @@
     S.follow = true;
     S.userZoom = null;
     updateRecenter();
+    if (!S.map || S.mapFailed) return;
     if (S.route && S.navActive) {
       applyFollowView(S.pos.lat, S.pos.lng, drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed));
-    } else if (S.map) {
-      S.map.setView([S.pos.lat, S.pos.lng], Math.max(S.map.getZoom(), 14));
+    } else {
+      mapSetView(S.pos.lat, S.pos.lng, Math.max(S.map.getZoom(), 15));
     }
   }
 
   /* ---------------- 위치 반영 (GPS / 시뮬 공용) ---------------- */
+  function updatePosMarker(lat, lng, hdg) {
+    if (!S.posMarker || S.mapFailed) return;
+    try {
+      S.posMarker.setPosition(toLatLng(lat, lng));
+      const el = S.posMarker.getElement ? S.posMarker.getElement() : null;
+      const rot = el && el.querySelector ? el.querySelector('.pos-rot') : null;
+      if (rot) rot.style.transform = 'rotate(' + Math.round(hdg) + 'deg)';
+      else S.posMarker.setIcon(posIcon(hdg));
+    } catch (e) { /* noop */ }
+  }
+
   function setPosition(lat, lng, heading, speedKmh, opts) {
     opts = opts || {};
     if (heading != null && !isNaN(heading)) S.pos.heading = heading;
     S.pos.lat = lat; S.pos.lng = lng; S.pos.speed = speedKmh;
-    if (S.posMarker) {
-      S.posMarker.setLatLng([lat, lng]);
-      const el = S.posMarker.getElement();
-      const rot = el && el.querySelector('.pos-rot');
-      if (rot) rot.style.transform = 'rotate(' + Math.round(S.pos.heading) + 'deg)';
-    }
+    updatePosMarker(lat, lng, S.pos.heading);
     updateHudSpeed(speedKmh);
 
     if (S.route && S.navActive) {
@@ -1257,7 +1487,7 @@
         applyFollowView(lat, lng, followZoomFor(speedKmh));
       }
     } else {
-      if (S.follow) S.map.setView([lat, lng], Math.max(S.map.getZoom(), 14), { animate: false });
+      if (S.follow && S.map && !S.mapFailed) mapSetView(lat, lng, Math.max(S.map.getZoom(), 15));
     }
   }
 
@@ -1481,12 +1711,14 @@
     S.juncProgress = -1;
     S.progDrawn = -1;
     S.roadGeo = null;
+    S.shopToken++;
     S.ann = { man: new Set(), cam: new Set(), over: new Set(), arrived: false };
-    if (S.routeCase) { S.map.removeLayer(S.routeCase); S.routeCase = null; }
-    if (S.routeLine) { S.map.removeLayer(S.routeLine); S.routeLine = null; }
-    if (S.routePassed) { S.map.removeLayer(S.routePassed); S.routePassed = null; }
-    if (S.destMarker) { S.map.removeLayer(S.destMarker); S.destMarker = null; }
-    if (S.juncLayer) S.juncLayer.clearLayers();
+    if (S.routeCase) { try { S.routeCase.setMap(null); } catch (e) { /* noop */ } S.routeCase = null; }
+    if (S.routeLine) { try { S.routeLine.setMap(null); } catch (e) { /* noop */ } S.routeLine = null; }
+    if (S.routePassed) { try { S.routePassed.setMap(null); } catch (e) { /* noop */ } S.routePassed = null; }
+    if (S.destMarker) { try { S.destMarker.setMap(null); } catch (e) { /* noop */ } S.destMarker = null; }
+    clearMarkerList(S.juncMarkers);
+    if (S.infoWin) { try { S.infoWin.close(); } catch (e) { /* noop */ } }
     $('camWarn').classList.add('hidden');
     $('camWarn').classList.remove('over');
     $('turnCard').classList.add('hidden');
@@ -1503,7 +1735,6 @@
     document.body.classList.toggle('sb-collapsed', S.sbCollapsed);
     const ex = $('btnExpand');
     if (ex) ex.classList.toggle('hidden', !S.sbCollapsed);
-    if (S.map) setTimeout(() => S.map.invalidateSize(), 30);
   }
 
   function toggleVoice() {
@@ -1517,6 +1748,33 @@
     t.classList.toggle('on', S.voiceOn);
     if (!S.voiceOn && 'speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { } }
   }
+
+  function setTrafficUI() {
+    const b = $('btnTraffic');
+    if (b) {
+      b.classList.toggle('on', S.trafficOn);
+      b.classList.toggle('off', !S.trafficOn);
+      b.setAttribute('aria-pressed', S.trafficOn ? 'true' : 'false');
+      b.title = S.trafficOn ? '실시간 교통 표시 끄기' : '실시간 교통 표시 켜기';
+    }
+    const t = $('setTraffic');
+    if (t) { t.textContent = S.trafficOn ? 'ON' : 'OFF'; t.classList.toggle('on', S.trafficOn); }
+  }
+
+  function setTraffic(on, opts) {
+    S.trafficOn = !!on;
+    if (S.trafficLayer && S.map && !S.mapFailed) {
+      try { S.trafficLayer.setMap(S.trafficOn ? S.map : null); } catch (e) { /* noop */ }
+    }
+    setTrafficUI();
+    if (!opts || !opts.silent) toast(S.trafficOn ? '실시간 교통 표시 켬' : '실시간 교통 표시 끔', 1500);
+  }
+
+  function toggleTraffic() {
+    if (!S.trafficLayer) { toast('교통 레이어를 사용할 수 없습니다'); return; }
+    setTraffic(!S.trafficOn);
+  }
+
   function toggleCam() {
     S.camShow = !S.camShow;
     const t = $('setCam');
@@ -1581,9 +1839,19 @@
       '<p><b>병합 규칙</b>: ' + esc(idx.dedupe || '') + '</p>' +
       '</div>' +
       '<div class="card">' +
+      '<div class="card-title">🗺️ 지도 · 안내 데이터</div>' +
+      '<ul>' +
+      '<li>지도·실시간 교통: <b>네이버 지도 JS API v3</b> (NCP Maps Web Dynamic Map, 교통 레이어)</li>' +
+      '<li>코너 1층 상가명: <b>OpenStreetMap</b> (Overpass API · Photon 역지오코딩) — 무료·키 없음</li>' +
+      '<li>경로·교차로 카운트: OSRM (router.project-osrm.org, 대체 routing.openstreetmap.de)</li>' +
+      '<li>목적지 검색: Photon · Nominatim (OpenStreetMap)</li>' +
+      '</ul>' +
+      '</div>' +
+      '<div class="card">' +
       '<div class="card-title">⚠ 한계 · 주의</div>' +
       '<ul>' +
-      '<li>실시간 교통체증 · 신호등 잔여시간은 포함되지 않습니다.</li>' +
+      '<li>실시간 교통상황은 네이버 지도 교통 레이어로 표시되며, 신호등 잔여시간은 없습니다.</li>' +
+      '<li>코너 1층 상가명은 OpenStreetMap에 등록된 이름으로, 실제와 다르거나 누락될 수 있습니다(없으면 도로명으로 표시).</li>' +
       '<li>실시간 이동식(암행) 단속 위치는 포함되지 않습니다.</li>' +
       '<li>데이터 기준일 이후 새로 설치된 카메라는 반영되지 않을 수 있습니다.</li>' +
       '<li>원천의 「단속구분」 코드 정의는 공개되어 있지 않아, 유형 분류는 데이터 패턴(제한속도·구간정보 유무)을 기준으로 한 자체 해석입니다. 실제 단속 내용은 현장 표지판과 관리기관이 기준입니다.</li>' +
@@ -1707,13 +1975,14 @@
 
     $('btnVoice').addEventListener('click', toggleVoice);
     $('setVoice').addEventListener('click', toggleVoice);
+    $('btnTraffic').addEventListener('click', toggleTraffic);
+    $('setTraffic').addEventListener('click', toggleTraffic);
     $('setCam').addEventListener('click', toggleCam);
-    $('btnTheme').addEventListener('click', toggleTheme);
 
     $('btnFollow').addEventListener('click', recenterNow);
     $('btnMyLoc').addEventListener('click', recenterNow);
-    $('btnZoomIn').addEventListener('click', () => { if (S.map) S.map.zoomIn(0.5); });
-    $('btnZoomOut').addEventListener('click', () => { if (S.map) S.map.zoomOut(0.5); });
+    $('btnZoomIn').addEventListener('click', () => { if (S.map && !S.mapFailed) S.map.setZoom(clamp(S.map.getZoom() + 1, 6, 20), false); });
+    $('btnZoomOut').addEventListener('click', () => { if (S.map && !S.mapFailed) S.map.setZoom(clamp(S.map.getZoom() - 1, 6, 20), false); });
 
     $('simStart').addEventListener('click', () => startSim(false));
     $('simHomeWork').addEventListener('click', () => startSim(true));
@@ -1731,14 +2000,11 @@
     $('copyTplLat').addEventListener('click', (e) => copyText(NAV_BASE + '?lat=35.1157&lng=129.0399&name=' + encodeURIComponent('부산역'), e.currentTarget));
 
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
-    window.addEventListener('resize', () => { if (S.map) S.map.invalidateSize(); });
   }
 
   /* ---------------- 시작 ---------------- */
   function init() {
-    let savedTheme = null;
-    try { savedTheme = localStorage.getItem(THEME_KEY); } catch (e) { /* noop */ }
-    applyTheme(savedTheme || 'liberty', { mapNotReady: true });
+    window.__navOnAuthFail = onMapAuthFail;
     initMap();
     bindUI();
     updateHudSpeed(null);

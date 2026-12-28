@@ -55,6 +55,10 @@ body.sb-collapsed .sidebar { display: none; }
 .sb-btn.muted .ic.ico-on { display: none; }
 .sb-btn.muted .ic.ico-off { display: block; color: #ff7a70; }
 .sb-btn.muted { color: #b9c3d3; }
+.sb-btn.on { color: #6cb6ff; }
+.sb-btn.on .ic { color: #6cb6ff; filter: drop-shadow(0 0 6px rgba(77, 163, 255, .55)); }
+.sb-btn.off { color: #93a0b3; }
+.sb-btn.off .ic { color: #8b98ac; }
 .sb-stop { color: #ff6b5e; }
 .sb-expand {
   position: fixed; left: 8px; top: 8px; z-index: 525; width: 48px; height: 52px; border-radius: 15px;
@@ -222,6 +226,21 @@ body.sb-collapsed .sidebar { display: none; }
   background: rgba(12, 16, 23, .72); padding: 4px 10px; border-radius: 10px; pointer-events: none;
   max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.status-line.error {
+  color: #ffe1de; background: rgba(120, 20, 16, .9); max-width: 74vw;
+  box-shadow: 0 0 0 1px rgba(255, 120, 110, .55);
+}
+
+/* ---------- 네이버 지도 오류 안내 ---------- */
+.map-error {
+  position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 650;
+  width: min(580px, calc(100vw - 90px)); padding: 20px 22px; border-radius: 20px;
+  background: rgba(20, 25, 34, .96); color: #f1f5fa; display: flex; flex-direction: column; gap: 8px;
+  font-size: 16px; font-weight: 600; line-height: 1.5; word-break: keep-all;
+  box-shadow: 0 16px 50px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 120, 110, .55);
+}
+.map-error b { font-size: 20px; font-weight: 900; color: #ff8a80; }
+.map-error small { color: #9aa7ba; font-size: 13px; font-weight: 500; line-height: 1.5; }
 
 /* ---------- 첫 화면 목적지 검색창 + 자동완성 ---------- */
 .start-search {
@@ -338,17 +357,20 @@ body.sb-collapsed .sidebar { display: none; }
   box-shadow: 0 6px 24px rgba(0, 0, 0, .5); max-width: calc(100vw - 24px);
 }
 
-/* ---------- 지도 마커 ---------- */
+/* ---------- 지도 마커 (네이버 지도 HTML 아이콘) ---------- */
 .pos-ico, .dest-ico, .cam-ico, .junc-ico { background: none !important; border: none !important; }
+.pos-ico { width: 48px; height: 48px; }
+.dest-ico { width: 46px; height: 46px; }
 .pos-rot { width: 48px; height: 48px; transform-origin: 50% 50%; }
 .dest-pin {
   width: 46px; height: 46px; border-radius: 50%; background: #2563eb; border: 3px solid #fff;
   display: flex; align-items: center; justify-content: center; font-size: 22px;
   box-shadow: 0 3px 12px rgba(0, 0, 0, .6);
 }
+.junc-ico { width: 26px; height: 26px; }
 .junc-pin { width: 26px; height: 26px; }
 .junc-pin svg { display: block; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55)); }
-.cam-ico { display: flex; align-items: center; justify-content: center; }
+.cam-ico { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; }
 .cam-badge {
   width: 46px; height: 46px; border-radius: 13px; display: flex; align-items: center; justify-content: center;
   font-size: 20px; font-weight: 900; color: #fff; border: 2.5px solid #fff;
@@ -372,6 +394,7 @@ body.sb-collapsed .sidebar { display: none; }
 .leaflet-popup-tip { background: #fff; }
 .leaflet-container a.leaflet-popup-close-button { color: #475569; font-size: 22px; padding: 6px 8px 0 0; }
 .leaflet-popup-content { margin: 12px 14px; font-size: 15px; line-height: 1.5; }
+.pop { padding: 12px 14px; background: #fff; border-radius: 14px; box-shadow: 0 6px 24px rgba(15, 23, 42, .22); color: #0f172a; font-size: 15px; line-height: 1.5; white-space: normal; min-width: 170px; }
 .pop b { font-size: 17px; }
 .pop-sub { color: #64748b; font-size: 12px; margin-top: 4px; }
 
