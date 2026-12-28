@@ -24,7 +24,7 @@
 
   const S = {
     map: null, naverReady: false, mapFailed: false, mapErrorMsg: '', tilesLoaded: false,
-    trafficLayer: null, trafficOn: true, infoWin: null,
+    trafficLayer: null, trafficOn: false, infoWin: null,
     routeCase: null, routeLine: null, routePassed: null,
     arrowCls: null, arrowOverlay: null, arrowNodes: [], arrowItems: [],
     arrowZoom: -1, arrowProg: -1, arrowSpacing: 0, arrowMinAhead: 0, arrowRoute: null, arrowZoomTimer: null,

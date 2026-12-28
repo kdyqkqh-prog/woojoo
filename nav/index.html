@@ -44,7 +44,7 @@
       <svg viewBox="0 0 24 24" class="ic ico-off"><path d="M4 9 H8 L13 5 V19 L8 15 H4 Z"/><path d="M17 9 L22 15 M22 9 L17 15"/></svg>
       <span id="voiceLbl">소리 켬</span>
     </button>
-    <button id="btnTraffic" class="sb-btn on" title="실시간 교통 표시 끄기" aria-pressed="true">
+    <button id="btnTraffic" class="sb-btn off" title="실시간 교통 표시 켜기" aria-pressed="false">
       <svg viewBox="0 0 24 24" class="ic"><rect x="7" y="2.5" width="10" height="19" rx="3.5"/><circle cx="12" cy="7.2" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="16.8" r="1.4" fill="currentColor" stroke="none"/></svg>
       <span id="trafficLbl">교통</span>
     </button>
@@ -220,7 +220,7 @@
     <section id="panel-settings" class="panel hidden">
       <div class="card">
         <div class="toggle-row"><span>🔊 음성 안내</span><button id="setVoice" class="toggle on">ON</button></div>
-        <div class="toggle-row"><span>🚦 실시간 교통 표시</span><button id="setTraffic" class="toggle on">ON</button></div>
+        <div class="toggle-row"><span>🚦 실시간 교통 표시</span><button id="setTraffic" class="toggle">OFF</button></div>
         <div class="toggle-row"><span>📸 지도에 카메라 표시</span><button id="setCam" class="toggle on">ON</button></div>
       </div>
       <div class="card">
@@ -274,6 +274,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=17"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>
