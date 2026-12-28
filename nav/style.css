@@ -224,12 +224,13 @@ body.sb-collapsed .sidebar { display: none; }
   padding: 4px 12px; border-radius: 11px; background: #e02424; color: #fff;
   font-size: 15px; font-weight: 600; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); white-space: nowrap;
 }
-.cam-warn.over { border: 4px solid #ff2d20; animation: camPulse .65s ease-in-out infinite alternate; }
+/* 속도 초과: 화면 가장자리 빨간 테두리와 같은 빨간 테두리 + 빨간 발광 */
+.cam-warn.over { border: 4px solid #ef4444; animation: camPulse .65s ease-in-out infinite alternate; }
 .cam-warn.over .cam-warn-flag { display: block; }
 .cam-warn.over .cam-warn-badge { border-color: #e02424; }
 @keyframes camPulse {
-  from { box-shadow: 0 0 0 4px rgba(255, 45, 32, .35), 0 0 20px rgba(255, 45, 32, .55); }
-  to { box-shadow: 0 0 0 7px rgba(255, 45, 32, .62), 0 0 46px rgba(255, 45, 32, .95); }
+  from { box-shadow: 0 0 0 3px rgba(239, 68, 68, .4), 0 0 22px rgba(239, 68, 68, .6), 0 10px 30px rgba(0, 0, 0, .3); }
+  to { box-shadow: 0 0 0 6px rgba(239, 68, 68, .68), 0 0 46px rgba(239, 68, 68, .95), 0 10px 30px rgba(0, 0, 0, .3); }
 }
 
 /* ---------- 속도 초과 전체 화면 빨간 테두리 ---------- */
