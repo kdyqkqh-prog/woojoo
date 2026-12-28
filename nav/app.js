@@ -450,6 +450,8 @@
     clearMarkerList(S.camMarkers);
     S.mapShown = 0;
     if (!S.camShow || !S.camIndex || !S.map || S.mapFailed) { updateStatusLine(); return; }
+    // 경로 안내 중에는 내 경로선 35m 이내 카메라만 지도에 표시(경로 밖·옆 골목 카메라는 숨김). 주변 전체 표시는 안내 중이 아닐 때만.
+    if (S.route && S.navActive) { updateStatusLine(); return; }
     const zoom = S.map.getZoom();
     if (zoom < 12.5) { updateStatusLine(); return; }
     const b = viewBox(0.02);
@@ -488,8 +490,9 @@
 
   function drawCorridorMarkers() {
     clearMarkerList(S.corridorMarkers);
-    if (!S.route || !S.camShow || !S.map || S.mapFailed) return;
-    const list = (S.route.corridor || []).slice(0, 500);
+    if (!S.route || !S.navActive || !S.camShow || !S.map || S.mapFailed) { updateStatusLine(); return; }
+    // 내 경로선에서 좌우 35m 이내에 있는 단속카메라만 표시
+    const list = (S.route.nearCams || []).slice(0, 500);
     const small = S.map.getZoom() < 15.5;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
@@ -500,6 +503,8 @@
       naver.maps.Event.addListener(mk, 'click', () => openCamPopup(mk, arr));
       S.corridorMarkers.push(mk);
     }
+    S.mapShown = S.corridorMarkers.length;
+    updateStatusLine();
   }
 
   /* ---------------- 상태 표시 ---------------- */
@@ -747,6 +752,8 @@
       S.ann = { man: new Set(), cam: new Set(), over: new Set(), arrived: false };
       S.offRouteSince = 0;
       drawRoute(route);
+      renderMapCameras();
+      drawCorridorMarkers();
       if (S.destMarker) { try { S.destMarker.setMap(null); } catch (e) { /* noop */ } S.destMarker = null; }
       if (S.map && !S.mapFailed && window.naver && naver.maps) {
         try {
@@ -807,21 +814,21 @@
     try {
       const path = route.line.map((p) => toLatLng(p[0], p[1]));
       S.routeLL = path;
-      // 굵고 선명한 경로선: 흰 외곽선 22px + 네비 블루 본선 18px, 지나간 구간은 얇은 회색 외곽 + 반투명 흰색 선
+      // 굵고 선명한 경로선: 흰 외곽선 20px + 네비 블루 본선 16px, 지나간 구간은 얇은 회색 외곽 + 반투명 흰색 선
       S.routeCase = new naver.maps.Polyline({
-        map: S.map, path: path, strokeColor: rc['case'], strokeWeight: 22, strokeOpacity: 0.98,
+        map: S.map, path: path, strokeColor: rc['case'], strokeWeight: 20, strokeOpacity: 0.98,
         strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 10
       });
       S.routeLine = new naver.maps.Polyline({
-        map: S.map, path: path, strokeColor: rc.line, strokeWeight: 18, strokeOpacity: 1,
+        map: S.map, path: path, strokeColor: rc.line, strokeWeight: 16, strokeOpacity: 1,
         strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 11
       });
       S.routePassedCase = new naver.maps.Polyline({
-        map: S.map, path: [], strokeColor: '#64748b', strokeWeight: 22, strokeOpacity: 0.28,
+        map: S.map, path: [], strokeColor: '#64748b', strokeWeight: 20, strokeOpacity: 0.28,
         strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 12
       });
       S.routePassed = new naver.maps.Polyline({
-        map: S.map, path: [], strokeColor: '#ffffff', strokeWeight: 18, strokeOpacity: 0.7,
+        map: S.map, path: [], strokeColor: '#ffffff', strokeWeight: 16, strokeOpacity: 0.7,
         strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 13
       });
     } catch (e) { console.warn('drawRoute failed', e); }
@@ -1104,7 +1111,9 @@
     }
     corridor.sort((a, b) => a.rdist - b.rdist);
     route.corridor = corridor;
+    route.nearCams = corridor.filter((c) => c.lateral <= 35);
     route.warnCams = corridor.filter((c) => c.lateral <= 35 && c.lim > 0 && c.type !== 3);
+    renderMapCameras();
     drawCorridorMarkers();
     updateCameraHud(S.sim.on ? S.sim.speed : S.pos.speed);
     if (S.route === route) updateStatusLine();
@@ -2159,6 +2168,8 @@
     $('roadPill').classList.add('hidden');
     setOverspeed(false);
     setSpeedLimitBadge(null);
+    drawCorridorMarkers();
+    renderMapCameras();
     updateBottomBar();
     updateRecenter();
     toast('안내를 종료했습니다');
