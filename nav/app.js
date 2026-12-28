@@ -71,7 +71,9 @@
     geoDenied: false, lastGeo: null, moveTimer: null, zoomTimer: null,
     toastTimer: null,
     shopCache: new Map(), shopPending: new Map(), shopToken: 0, shopNet: { ovFail: 0, kkFail: 0 },
-    kakaoPlaces: null, kakaoReady: false, kakaoLoading: false, kakaoErr: '', kakaoReadyP: null, kakaoReadyResolve: null
+    kakaoPlaces: null, kakaoReady: false, kakaoLoading: false, kakaoErr: '', kakaoReadyP: null, kakaoReadyResolve: null,
+    remoteOn: true, remoteCh: '',
+    remote: { es: null, seq: 0, startedAt: 0, lastTime: 0, seen: {}, sseOpen: false, pollOk: false, pollBusy: false, pollTimer: null, openTimer: null }
   };
 
   /* ---------------- 유틸 ---------------- */
@@ -2360,6 +2362,362 @@
     }
   }
 
+  /* ---------------- 📱 폰 → 차 원격 목적지 수신 (ntfy.sh · 가입/키 없음) ---------------- */
+  const NTFY_BASE = 'https://ntfy.sh';
+  const REMOTE_CH_DEFAULT = 'zero-nav-7k9m2p-x4v8q2n6';
+  const REMOTE_CH_KEY = 'nav_remote_channel_v1';
+  const REMOTE_ON_KEY = 'nav_remote_on_v1';
+  const REMOTE_CH_RE = /^[A-Za-z0-9_-]{3,64}$/;
+
+  function remoteLoadCh() {
+    let ch = '';
+    try { ch = String(localStorage.getItem(REMOTE_CH_KEY) || '').trim(); } catch (e) { ch = ''; }
+    if (!REMOTE_CH_RE.test(ch) || /^(latest|all)$/i.test(ch)) ch = REMOTE_CH_DEFAULT;
+    try { localStorage.setItem(REMOTE_CH_KEY, ch); } catch (e) { /* noop */ }
+    return ch;
+  }
+  function remoteLoadOn() {
+    try { const v = localStorage.getItem(REMOTE_ON_KEY); return v == null ? true : v === '1'; }
+    catch (e) { return true; }
+  }
+  function remoteAddr(ch) { return NTFY_BASE + '/' + String(ch || S.remoteCh || REMOTE_CH_DEFAULT); }
+  function remoteIsConnected() { const r = S.remote; return !!(S.remoteOn && (r.sseOpen || r.pollOk)); }
+
+  function remoteSetUI() {
+    const t = $('setRemote');
+    if (t) { t.textContent = S.remoteOn ? 'ON' : 'OFF'; t.classList.toggle('on', S.remoteOn); }
+    const addr = $('remoteAddr');
+    if (addr) addr.textContent = remoteAddr();
+    const st = $('remoteState');
+    if (st) {
+      st.classList.toggle('on', remoteIsConnected());
+      st.classList.toggle('off', !S.remoteOn);
+    }
+    const txt = $('remoteStateTxt');
+    if (txt) txt.textContent = !S.remoteOn ? '수신 꺼짐' : (remoteIsConnected() ? '연결됨' : '연결 중…');
+  }
+
+  function remoteStop() {
+    const r = S.remote;
+    r.seq++;
+    if (r.es) { try { r.es.close(); } catch (e) { /* noop */ } r.es = null; }
+    clearTimeout(r.pollTimer); r.pollTimer = null;
+    clearTimeout(r.openTimer); r.openTimer = null;
+    r.sseOpen = false; r.pollOk = false; r.pollBusy = false;
+    remoteSetUI();
+  }
+
+  function remoteStart() {
+    remoteStop();
+    if (!S.remoteOn) { remoteSetUI(); return; }
+    const r = S.remote;
+    r.startedAt = Math.floor(Date.now() / 1000);
+    r.lastTime = 0;
+    r.seen = {};
+    remoteSetUI();
+    remoteConnect();
+    // SSE와 별개로 백업 폴링: SSE가 막히면 openTimer가 2.5초 뒤 즉시 폴링으로 전환
+    remotePollSoon(15000);
+  }
+
+  function remoteConnect() {
+    const r = S.remote;
+    const seq = ++r.seq;
+    if (r.es) { try { r.es.close(); } catch (e) { /* noop */ } r.es = null; }
+    r.sseOpen = false;
+    if (typeof EventSource === 'undefined') { remotePollSoon(300); return; }
+    const since = r.lastTime ? Math.max(r.startedAt, r.lastTime) : r.startedAt;
+    let es;
+    try { es = new EventSource(NTFY_BASE + '/' + encodeURIComponent(S.remoteCh) + '/sse?since=' + since); }
+    catch (e) { remotePollSoon(300); return; }
+    r.es = es;
+    es.onopen = () => {
+      if (seq !== r.seq || !S.remoteOn) return;
+      r.sseOpen = true;
+      remoteSetUI();
+    };
+    es.onmessage = (ev) => {
+      if (seq !== r.seq || !S.remoteOn) return;
+      r.sseOpen = true;
+      let m = null;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      handleRemoteEnvelope(m);
+      remoteSetUI();
+    };
+    es.onerror = () => {
+      if (seq !== r.seq || !S.remoteOn) return;
+      r.sseOpen = false;
+      remoteSetUI();
+      remotePollSoon(250);
+    };
+    clearTimeout(r.openTimer);
+    r.openTimer = setTimeout(() => {
+      if (seq !== r.seq || !S.remoteOn) return;
+      if (!r.sseOpen) remotePollSoon(0);
+    }, 2500);
+  }
+
+  function remotePollSoon(ms) {
+    const r = S.remote;
+    clearTimeout(r.pollTimer);
+    r.pollTimer = null;
+    if (!S.remoteOn) return;
+    r.pollTimer = setTimeout(remotePollOnce, Math.max(0, ms || 0));
+  }
+
+  async function remotePollOnce() {
+    const r = S.remote;
+    if (!S.remoteOn) return;
+    if (r.pollBusy) { remotePollSoon(1000); return; }
+    r.pollBusy = true;
+    const seq = r.seq;
+    const since = r.lastTime ? Math.max(r.startedAt, r.lastTime) : r.startedAt;
+    try {
+      const res = await fetch(NTFY_BASE + '/' + encodeURIComponent(S.remoteCh) + '/json?poll=1&since=' + since, { cache: 'no-store' });
+      if (res.ok) {
+        r.pollOk = true;
+        const txt = await res.text();
+        if (seq === r.seq && S.remoteOn) {
+          txt.split('\n').forEach((line) => {
+            line = line.trim();
+            if (!line) return;
+            try { handleRemoteEnvelope(JSON.parse(line)); } catch (e) { /* noop */ }
+          });
+        }
+      } else {
+        r.pollOk = false;
+      }
+    } catch (e) { r.pollOk = false; }
+    r.pollBusy = false;
+    if (S.remoteOn && seq === r.seq) {
+      remoteSetUI();
+      remotePollSoon(r.sseOpen ? 20000 : 3500);
+    }
+  }
+
+  function handleRemoteEnvelope(m) {
+    if (!m || typeof m !== 'object') return;
+    const r = S.remote;
+    if (String(m.event || 'message') !== 'message') return;
+    const id = String(m.id || '');
+    if (id && r.seen[id]) return;
+    const body = String(m.message == null ? '' : m.message);
+    if (!body.trim()) return;
+    const now = Math.floor(Date.now() / 1000);
+    const t = Number(m.time) || now;
+    if (t < r.startedAt - 5) return; // 수신 시작 전의 옛 메시지는 무시
+    if (id) {
+      r.seen[id] = t;
+      const keys = Object.keys(r.seen);
+      if (keys.length > 80) keys.sort((a, b) => r.seen[a] - r.seen[b]).slice(0, keys.length - 60).forEach((k) => { delete r.seen[k]; });
+    }
+    if (t > (r.lastTime || 0)) r.lastTime = t;
+    receiveRemoteText(body, m.title || '');
+  }
+
+  async function receiveRemoteText(raw, title) {
+    const parsed = parseRemoteText(raw, title);
+    if (!parsed) { toast('📱 폰에서 받은 내용을 해석하지 못했습니다', 4000); return; }
+    unlockAudio();
+    hideStartCard();
+    closeDrawer();
+    if (S.sim.on) stopSim(false);
+    if (isFinite(parsed.lat) && isFinite(parsed.lng)) {
+      const nm = parsed.name || '목적지';
+      toast('📱 폰에서 전송됨: ' + nm, 5000);
+      const rt = await computeRoute({ name: nm, lat: parsed.lat, lng: parsed.lng }, null, { followNow: true });
+      if (rt) toast('📱 폰에서 전송됨: ' + nm, 5000);
+      return;
+    }
+    const q = parsed.query;
+    if (!q) { toast('📱 폰에서 받은 내용을 해석하지 못했습니다', 4000); return; }
+    setStatus('📱 폰에서 "' + q + '" 검색 중…');
+    let list = [];
+    try { list = await searchPlaces(q); } catch (e) { list = []; }
+    if (!list.length) { toast('📱 폰에서 전송됨: "' + q + '" — 검색 결과가 없습니다', 4500); return; }
+    const place = list[0];
+    toast('📱 폰에서 전송됨: ' + place.name, 5000);
+    const rt = await computeRoute({ name: place.name, lat: place.lat, lng: place.lng, sub: place.sub }, null, { followNow: true });
+    if (rt) toast('📱 폰에서 전송됨: ' + place.name, 5000);
+  }
+
+  async function remoteSendTest() {
+    if (!S.remoteOn) { toast('📱 폰에서 목적지 받기가 OFF입니다', 2500); return; }
+    try {
+      const res = await fetch(remoteAddr(), { method: 'POST', body: '부산역', cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      toast('테스트 전송 완료 — 곧 안내가 시작됩니다', 2200);
+    } catch (e) {
+      toast('테스트 전송 실패: ' + (e && e.message ? e.message : e), 3500);
+    }
+  }
+
+  function remoteSaveChannel() {
+    const inp = $('remoteChInput');
+    let ch = String((inp && inp.value) || '').trim();
+    const mu = ch.match(/^https?:\/\/ntfy\.sh\/([A-Za-z0-9_-]+)\/?$/i);
+    if (mu) ch = mu[1];
+    if (!REMOTE_CH_RE.test(ch) || /^(latest|all)$/i.test(ch)) { toast('채널 이름은 영문·숫자·-·_ 3~64자로 입력하세요', 3500); return; }
+    S.remoteCh = ch;
+    try { localStorage.setItem(REMOTE_CH_KEY, ch); } catch (e) { /* noop */ }
+    if (inp) inp.value = '';
+    $('remoteEditRow').classList.add('hidden');
+    remoteSetUI();
+    if (S.remoteOn) remoteStart();
+    toast('전송 채널을 변경했습니다', 2000);
+  }
+
+  function toggleRemote() {
+    S.remoteOn = !S.remoteOn;
+    try { localStorage.setItem(REMOTE_ON_KEY, S.remoteOn ? '1' : '0'); } catch (e) { /* noop */ }
+    if (S.remoteOn) remoteStart(); else remoteStop();
+    remoteSetUI();
+    toast(S.remoteOn ? '📱 폰에서 목적지 받기 켬' : '📱 폰에서 목적지 받기 끔', 1600);
+  }
+
+  function initRemote() {
+    S.remoteCh = remoteLoadCh();
+    S.remoteOn = remoteLoadOn();
+    remoteSetUI();
+    if (S.remoteOn) remoteStart();
+    window.__navRemote = { parse: parseRemoteText, parseUrl: parseMapUrl, state: function () { return { on: S.remoteOn, ch: S.remoteCh, sseOpen: S.remote.sseOpen, pollOk: S.remote.pollOk, lastTime: S.remote.lastTime, startedAt: S.remote.startedAt }; } };
+  }
+
+  function decodeSafe(s) {
+    try { return decodeURIComponent(String(s == null ? '' : s).replace(/\+/g, ' ')); }
+    catch (e) { return String(s == null ? '' : s); }
+  }
+
+  function stripShareTags(s) {
+    let t = String(s == null ? '' : s);
+    t = t.replace(/\[(?:네이버\s*지도|NAVER\s*Map|카카오맵|카카오\s*지도|KakaoMap|Google\s*Maps)\]/gi, ' ');
+    try { t = t.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' '); } catch (e) { /* noop */ }
+    t = t.replace(/^[\s\-–—·•|]+|[\s\-–—·•|]+$/g, '');
+    return t.replace(/[ \t]+/g, ' ').trim();
+  }
+
+  function parseMapUrl(rawUrl) {
+    let s = String(rawUrl == null ? '' : rawUrl).trim().replace(/[)\]}>.,;!?"']+$/, '');
+    if (!s) return null;
+    if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+    const full = s;
+    let U;
+    try { U = new URL(s); } catch (e) { return null; }
+    const host = (U.hostname || '').toLowerCase();
+    const path = U.pathname || '';
+    const qp = U.searchParams;
+    const coordOk = (la, ln) => isFinite(la) && isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180;
+
+    // 1) 카카오맵: /link/map/이름,위도,경도 · /link/search/검색어
+    let m = path.match(/\/link\/(map|to|from|search)\/(.+)$/i);
+    if (m && host.indexOf('kakao') >= 0) {
+      const seg = decodeSafe(m[2]).trim();
+      const mc = seg.match(/^(.*?),\s*(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)\s*$/);
+      if (mc && coordOk(parseFloat(mc[2]), parseFloat(mc[3]))) {
+        return { lat: parseFloat(mc[2]), lng: parseFloat(mc[3]), name: mc[1].trim() };
+      }
+      if (seg) return { query: seg };
+    }
+    // 2) 네이버 지도 검색 경로: /p/search/{q}, /v5/search/{q}, /search/{q}
+    m = path.match(/\/(?:p\/)?(?:v\d+\/)?search\/([^/]+)\/?$/i);
+    if (m && host.indexOf('naver') >= 0) {
+      const q = decodeSafe(m[1]).trim();
+      if (q) return { query: q };
+    }
+    // 3) 검색어 쿼리 파라미터
+    const qKeys = ['q', 'query', 'keyword', 'kw', 'search', 'sName', 'placeName', 'name'];
+    for (let i = 0; i < qKeys.length; i++) {
+      const v = String(qp.get(qKeys[i]) || '').trim();
+      if (!v) continue;
+      const mc = v.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+      if (mc && coordOk(parseFloat(mc[1]), parseFloat(mc[2]))) return { lat: parseFloat(mc[1]), lng: parseFloat(mc[2]) };
+      if (/^https?:\/\//i.test(v)) { const r = parseMapUrl(v); if (r) return r; }
+      return { query: v };
+    }
+    // 4) 위도/경도 파라미터 (lat/lng, lat/lon, y/x)
+    const latKeys = ['lat', 'latitude', 'la', 'y', 'mapY'];
+    const lngKeys = ['lng', 'lon', 'long', 'longitude', 'lo', 'x', 'mapX'];
+    let la = NaN, ln = NaN;
+    for (let i = 0; i < latKeys.length && !isFinite(la); i++) { const v = parseFloat(qp.get(latKeys[i])); if (isFinite(v)) la = v; }
+    for (let i = 0; i < lngKeys.length && !isFinite(ln); i++) { const v = parseFloat(qp.get(lngKeys[i])); if (isFinite(v)) ln = v; }
+    if (coordOk(la, ln)) return { lat: la, lng: ln };
+    // 5) 네이버 v5 지도 중심: c=줌,위도,경도,...
+    for (const k of ['c', 'center']) {
+      const v = qp.get(k);
+      if (!v) continue;
+      const parts = v.split(',');
+      if (parts.length >= 3) {
+        const a = parseFloat(parts[1]), b = parseFloat(parts[2]);
+        if (coordOk(a, b)) return { lat: a, lng: b };
+      }
+    }
+    // 6) URL 안 @위도,경도 · !3d위도!4d경도
+    m = full.match(/@(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/);
+    if (m && coordOk(parseFloat(m[1]), parseFloat(m[2]))) return { lat: parseFloat(m[1]), lng: parseFloat(m[2]) };
+    m = full.match(/!3d(-?\d+(?:\.\d+)?).*?!4d(-?\d+(?:\.\d+)?)/);
+    if (m && coordOk(parseFloat(m[1]), parseFloat(m[2]))) return { lat: parseFloat(m[1]), lng: parseFloat(m[2]) };
+    return null;
+  }
+
+  function parseRemoteText(raw, title) {
+    let text = String(raw == null ? '' : raw).replace(/^\uFEFF/, '').trim();
+    if (!text) return null;
+    const ttl = stripShareTags(title || '');
+    // 1) JSON 형식: {"q":"..."} / {"lat":..,"lng":..,"name":".."} / {"url":"..."}
+    if (text.charAt(0) === '{' || text.charAt(0) === '[') {
+      try {
+        let o = JSON.parse(text);
+        if (Array.isArray(o)) o = o[0];
+        if (typeof o === 'string') return parseRemoteText(o, ttl);
+        if (o && typeof o === 'object') {
+          const num = (v) => { const n = parseFloat(v); return isFinite(n) ? n : NaN; };
+          let la = NaN, ln = NaN;
+          if (o.lat != null && (o.lng != null || o.lon != null || o.long != null)) { la = num(o.lat); ln = num(o.lng != null ? o.lng : (o.lon != null ? o.lon : o.long)); }
+          else if (o.latitude != null && o.longitude != null) { la = num(o.latitude); ln = num(o.longitude); }
+          else if (o.y != null && o.x != null) { la = num(o.y); ln = num(o.x); }
+          const nm = String(o.name || o.title || o.label || o.place || o.placeName || o.dest || o.address || o.addr || '').trim();
+          if (isFinite(la) && isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180) return { lat: la, lng: ln, name: nm || ttl || '목적지' };
+          const t = o.q != null ? o.q : (o.query != null ? o.query : (o.keyword != null ? o.keyword : (o.search != null ? o.search : (o.text != null ? o.text : (o.message != null ? o.message : (o.url != null ? o.url : (o.link != null ? o.link : (o.dest != null ? o.dest : (o.name != null ? o.name : o.address)))))))));
+          if (t != null && String(t).trim()) return parseRemoteText(String(t), ttl || nm);
+          return null;
+        }
+      } catch (e) { /* JSON 아님 → 일반 텍스트로 계속 */ }
+    }
+    // 2) URL 추출 (네이버지도·카카오맵·구글맵 + 일반 http 링크)
+    const urls = [];
+    const addUrl = (u) => { if (u && urls.indexOf(u) < 0) urls.push(u); };
+    const mapUrlRe = /(?:https?:\/\/)?(?:[a-z0-9-]+\.)*(?:map\.naver\.com|naver\.me|map\.kakao\.com|kko\.to|maps\.app\.goo\.gl|goo\.gl|google\.[a-z.]+\/maps)[^\s<>"']*/gi;
+    let tmp;
+    while ((tmp = mapUrlRe.exec(text)) !== null) addUrl(tmp[0]);
+    const httpRe = /https?:\/\/[^\s<>"']+/gi;
+    while ((tmp = httpRe.exec(text)) !== null) addUrl(tmp[0]);
+    let coordHit = null, queryHit = null;
+    urls.forEach((u) => {
+      const r = parseMapUrl(u);
+      if (!r) return;
+      if (r.lat != null && r.lng != null) { if (!coordHit) coordHit = r; }
+      else if (r.query && !queryHit) queryHit = r;
+    });
+    // 3) URL 밖의 텍스트(장소명·주소)
+    let rest = text;
+    urls.forEach((u) => { rest = rest.split(u).join('\n'); });
+    const lines = rest.split(/\n+/).map((x) => stripShareTags(x)).filter(Boolean);
+    const lineName = lines.length ? lines[0].slice(0, 120) : '';
+    const nm = lineName || ttl;
+    if (coordHit) return { lat: coordHit.lat, lng: coordHit.lng, name: String(coordHit.name || nm || '목적지').slice(0, 80) };
+    if (queryHit) return { query: queryHit.query };
+    if (lineName) {
+      const mm = lineName.match(/^(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)$/);
+      if (mm) {
+        const la2 = parseFloat(mm[1]), ln2 = parseFloat(mm[2]);
+        if (Math.abs(la2) <= 90 && Math.abs(ln2) <= 180) return { lat: la2, lng: ln2, name: ttl || '목적지' };
+      }
+      return { query: lineName };
+    }
+    if (ttl) return { query: ttl };
+    return null;
+  }
+
   /* ---------------- 첫 화면 목적지 검색 (자동완성) ---------------- */
   function hasUrlDest() {
     const p = new URLSearchParams(location.search);
@@ -2684,6 +3042,29 @@
     $('copyTplQ').addEventListener('click', (e) => copyText(NAV_BASE + '?q=', e.currentTarget));
     $('copyTplLat').addEventListener('click', (e) => copyText(NAV_BASE + '?lat=35.1157&lng=129.0399&name=' + encodeURIComponent('부산역'), e.currentTarget));
 
+    // 📱 폰 → 차 원격 목적지 받기 UI
+    $('setRemote').addEventListener('click', toggleRemote);
+    $('copyRemote').addEventListener('click', (e) => copyText(remoteAddr(), e.currentTarget));
+    $('testRemote').addEventListener('click', remoteSendTest);
+    $('editRemote').addEventListener('click', () => {
+      const row = $('remoteEditRow');
+      row.classList.toggle('hidden');
+      if (!row.classList.contains('hidden')) {
+        $('remoteChInput').value = S.remoteCh;
+        try { $('remoteChInput').focus(); $('remoteChInput').select(); } catch (e) { /* noop */ }
+      }
+    });
+    $('remoteChSave').addEventListener('click', remoteSaveChannel);
+    $('remoteChInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); remoteSaveChannel(); } });
+    document.addEventListener('visibilitychange', () => {
+      if (!S.remoteOn || document.visibilityState !== 'visible') return;
+      // 테슬라 브라우저 슬립 후 복귀: 끊긴 SSE 재연결 + 놓친 메시지 따라잡기
+      const r = S.remote;
+      if (!r.es || r.es.readyState !== 1) remoteConnect();
+      remotePollSoon(0);
+    });
+    window.addEventListener('online', () => { if (S.remoteOn) { remoteConnect(); remotePollSoon(0); } });
+
     window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
   }
 
@@ -2693,6 +3074,7 @@
     initMap();
     initKakao();
     bindUI();
+    initRemote();
     updateHudSpeed(null);
     updateBottomBar();
     updateStatusLine();

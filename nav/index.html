@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=22">
+<link rel="stylesheet" href="style.css?v=23">
 </head>
 <body class="theme-light">
 
@@ -237,6 +237,25 @@
 
     <!-- 설정 · 시뮬레이션 -->
     <section id="panel-settings" class="panel hidden">
+      <!-- 📱 폰 → 차 원격 목적지 받기 (ntfy.sh) -->
+      <div class="card" id="remoteCard">
+        <div class="card-title">📱 폰에서 목적지 받기</div>
+        <div class="toggle-row"><span>폰 → 차 자동 수신</span><button id="setRemote" class="toggle on">ON</button></div>
+        <div class="url-box">
+          <code id="remoteAddr">https://ntfy.sh/zero-nav-7k9m2p-x4v8q2n6</code>
+          <button id="copyRemote" class="copy-btn">복사</button>
+        </div>
+        <div class="remote-btns">
+          <button id="testRemote" class="btn-secondary">테스트 전송</button>
+          <button id="editRemote" class="btn-secondary">채널 변경</button>
+          <span id="remoteState" class="remote-state"><i class="rs-dot"></i><b id="remoteStateTxt">연결 대기</b></span>
+        </div>
+        <div id="remoteEditRow" class="remote-edit hidden">
+          <input id="remoteChInput" class="remote-input" type="text" placeholder="새 채널 이름 (영문·숫자·-)" autocomplete="off" maxlength="64" enterkeyhint="done">
+          <button id="remoteChSave" class="copy-btn">저장</button>
+        </div>
+        <div class="hint">아이폰 <b>단축어</b>에서 <code>URL 내용 가져오기(POST)</code>로 위 주소에 목적지 글자나 공유 링크를 보내면 1초 만에 자동으로 안내를 시작합니다.</div>
+      </div>
       <div class="card">
         <div class="toggle-row"><span>🔊 음성 안내</span><button id="setVoice" class="toggle on">ON</button></div>
         <div class="toggle-row"><span>🚦 실시간 교통 표시</span><button id="setTraffic" class="toggle">OFF</button></div>
@@ -293,6 +312,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=20"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>
