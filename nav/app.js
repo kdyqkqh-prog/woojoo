@@ -757,6 +757,46 @@
     } catch (e) { /* noop */ }
   }
 
+  /* ---------------- v48: 같은 위치 양방향 중복 단속카메라 1개 통합 ----------------
+     같은 제한속도(lim) & 같은 대분류(일반 과속 / 구간단속) 이면서 직선거리 60m 이내인 카메라는
+     딱 1개만 표시한다. (예: 물금초 앞 양방향 30km/h 카메라 2대 33m 간격 → 1개)
+     기타(type 3: 주정차·전용차로)는 병합하지 않는다. 입력 순서를 유지하고, 앞 항목(경로상 먼저/중심에 가까운)을 대표로 남긴다. */
+  const CAM_DEDUP_M = 60;
+  function camDedupKey(c) { return (c.type === 2 ? 'section' : 'speed') + '|' + c.lim; }
+  function dedupCameras(items) {
+    const kept = [];
+    const buckets = new Map();
+    const cellLat = 0.00055, cellLng = 0.0007; // 3×3 이웃 셀 탐색으로 어느 위도에서도 60m 이상 커버
+    for (let i = 0; i < items.length; i++) {
+      const c = items[i];
+      if (c.type === 3) { kept.push(Object.assign({}, c)); continue; }
+      const key = camDedupKey(c);
+      const gy = Math.floor(c.lat / cellLat), gx = Math.floor(c.lng / cellLng);
+      let merged = false;
+      for (let dy = -1; dy <= 1 && !merged; dy++) {
+        for (let dx = -1; dx <= 1 && !merged; dx++) {
+          const bk = buckets.get(key + '|' + (gy + dy) + '|' + (gx + dx));
+          if (!bk) continue;
+          for (let j = 0; j < bk.length; j++) {
+            const k = bk[j];
+            if (hav(c.lat, c.lng, k.lat, k.lng) <= CAM_DEDUP_M) {
+              k.cnt = (k.cnt || 1) + (c.cnt || 1);
+              merged = true;
+              break;
+            }
+          }
+        }
+      }
+      if (merged) continue;
+      const k = Object.assign({}, c);
+      kept.push(k);
+      const kk = key + '|' + gy + '|' + gx;
+      if (!buckets.has(kk)) buckets.set(kk, []);
+      buckets.get(kk).push(k);
+    }
+    return kept;
+  }
+
   function renderMapCameras() {
     clearMarkerList(S.camMarkers);
     S.mapShown = 0;
@@ -777,23 +817,25 @@
         if (c[0] < b.south || c[0] > b.north || c[1] < b.west || c[1] > b.east) continue;
         if (!includeSlow && c[3] === 3) continue;
         if (!includeSlow && c[2] <= 0 && c[3] !== 2) continue;
-        cand.push(c);
+        cand.push({ lat: c[0], lng: c[1], lim: c[2], type: c[3], cnt: c[4] || 1, name: c[5] || '' });
       }
     });
     cand.sort((a, b2) => {
-      const pa = a[3] === 3 ? 1 : 0, pb = b2[3] === 3 ? 1 : 0;
+      const pa = a.type === 3 ? 1 : 0, pb = b2.type === 3 ? 1 : 0;
       if (pa !== pb) return pa - pb;
-      return hav(a[0], a[1], centerLat, centerLng) - hav(b2[0], b2[1], centerLat, centerLng);
+      return hav(a.lat, a.lng, centerLat, centerLng) - hav(b2.lat, b2.lng, centerLat, centerLng);
     });
-    const list = cand.slice(0, maxN);
+    // v48: 같은 제한속도·같은 대분류 60m 이내 중복 카메라는 1개만 표시
+    const list = dedupCameras(cand).slice(0, maxN);
     const small = zoom < 15.5;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
+      const arr = [c.lat, c.lng, c.lim, c.type, c.cnt, c.name];
       const mk = new naver.maps.Marker({
-        position: toLatLng(c[0], c[1]), map: S.map, icon: camIcon(c, small, false),
-        zIndex: c[3] === 3 ? 300 : 420
+        position: toLatLng(c.lat, c.lng), map: S.map, icon: camIcon(arr, small, false),
+        zIndex: c.type === 3 ? 300 : 420
       });
-      naver.maps.Event.addListener(mk, 'click', () => openCamPopup(mk, c));
+      naver.maps.Event.addListener(mk, 'click', () => openCamPopup(mk, arr));
       S.camMarkers.push(mk);
     }
     S.mapShown = list.length;
@@ -806,7 +848,7 @@
     // v46: 전체 보기(overview) 또는 줌 < 13.5 이면 지도 위 단속카메라 숫자 마커 숨김 · 내 위치/진행↑ 복귀 시 다시 표시
     const zoom = S.map.getZoom();
     if (S.overview || zoom < 13.5) { S.mapShown = 0; updateStatusLine(); return; }
-    // 내 경로선에서 좌우 35m 이내에 있는 단속카메라만 표시
+    // 내 경로선에서 좌우 35m 이내에 있는 단속카메라만 표시 (v48: nearCams 는 60m 중복 병합 완료 목록)
     const list = (S.route.nearCams || []).slice(0, 500);
     const small = zoom < 15.5;
     for (let i = 0; i < list.length; i++) {
@@ -2342,8 +2384,11 @@
     }
     corridor.sort((a, b) => a.rdist - b.rdist);
     route.corridor = corridor;
-    route.nearCams = corridor.filter((c) => c.lateral <= 35);
-    route.warnCams = corridor.filter((c) => c.lateral <= 35 && c.lim > 0 && c.type !== 3);
+    // v48: 같은 제한속도·같은 대분류(일반 과속/구간단속) 60m 이내 양방향 중복은 1개로 병합
+    // → 지도 마커(drawCorridorMarkers) · HUD/음성/통과 차임(updateCameraHud) 모두 같은 병합 목록을 쓴다
+    const near = dedupCameras(corridor.filter((c) => c.lateral <= 35));
+    route.nearCams = near;
+    route.warnCams = near.filter((c) => c.lim > 0 && c.type !== 3);
     renderMapCameras();
     drawCorridorMarkers();
     updateCameraHud(S.sim.on ? S.sim.speed : S.pos.speed);
@@ -5517,7 +5562,7 @@
     setInterval(updateBottomBar, 15000);
     setVoiceVol(S.voiceVol); // v37: 저장된 안내 음량을 슬라이더 UI·GainNode 에 반영
     window.__nav = S;
-    window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime }; // v37 진단용 · v40 통과 차임
+    window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime, dedup: dedupCameras }; // v37 진단용 · v40 통과 차임 · v48 60m 중복 병합
     window.__navSz = { buildSchoolZones: buildSchoolZones, findSchoolZone: findSchoolZone, updateSchoolZoneHud: updateSchoolZoneHud, drawSchoolZoneLines: drawSchoolZoneLines, clearSchoolZoneLines: clearSchoolZoneLines }; // v47 진단·검증용
   }
 

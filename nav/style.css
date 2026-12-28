@@ -1,7 +1,7 @@
 /* 제로 웹내비 — IMG_2863 스타일 (다크 글래스 패널 + 밝은 Liberty/Positron 지도) */
 :root {
   --sb-w: 52px;            /* 왼쪽 사이드바 폭 (v32: 70→52 슬림) */
-  --card-w: 215px;         /* 좌상단 턴 카드 폭 (v47: 195→215, 커진 72×60 화살표 + 3자리 거리 여유) */
+  --card-w: 232px;         /* 좌상단 턴 카드 폭 (v48: 215→232, 커진 88×74 화살표 + 3자리 거리 여유) */
   --panel: rgba(20, 25, 34, .93);
   --bar-bg: rgba(16, 20, 28, .93);
   --blue: #1d5cff;
@@ -209,12 +209,12 @@ body.sb-collapsed .sidebar { display: none; }
 }
 .tc-head { display: flex; align-items: center; gap: 3px; padding: 1px 2px 6px 1px; }
 .turn-arrow {
-  flex: 0 0 72px; flex-shrink: 0; width: 72px; height: 60px; display: flex; align-items: center; justify-content: center;
-  font-size: 30px; line-height: 1; font-weight: 600; color: #3b9bff;
+  flex: 0 0 88px; flex-shrink: 0; width: 88px; height: 74px; display: flex; align-items: center; justify-content: center;
+  font-size: 34px; line-height: 1; font-weight: 600; color: #3b9bff;
   text-shadow: 0 0 10px rgba(59, 155, 255, .4);
 }
 /* v32: 유니코드 화살표(↰ ↱ ↖ ↗ ↶ ↑ ◎ ↻) 대신 인라인 SVG — 테슬라 리눅스 크로미움에서도 100% 렌더 */
-/* v45: 44px → v46: 56×48 → v47: 72×60 · SVG 100% 꽉 차게 확대 */
+/* v45: 44px → v46: 56×48 → v47: 72×60 → v48: 88×74 · SVG 100% 꽉 차게 확대 */
 .turn-arrow svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .tc-headtext { flex: 1; min-width: 0; }
 .turn-dist { margin-bottom: 4px; font-size: 45px; font-weight: 700; line-height: 1; letter-spacing: -0.6px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
