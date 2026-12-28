@@ -27,9 +27,9 @@
     trafficLayer: null, trafficOn: true, infoWin: null,
     routeCase: null, routeLine: null, routePassed: null,
     posMarker: null, destMarker: null,
-    camMarkers: [], corridorMarkers: [], juncMarkers: [],
+    camMarkers: [], corridorMarkers: [],
     autoView: false, userZoom: null, userZooming: false,
-    juncProgress: -1, progDrawn: -1, roadGeo: null, roadGeoBusy: false, roadGeoLastTry: 0, sbCollapsed: false,
+    progDrawn: -1, roadGeo: null, roadGeoBusy: false, roadGeoLastTry: 0, sbCollapsed: false,
     camIndex: null, tiles: new Map(), tilePromises: new Map(), loadedCamCount: 0, mapShown: 0,
     pos: { lat: HOME.lat, lng: HOME.lng, heading: 0, speed: null, source: 'fallback' },
     follow: true,
@@ -714,7 +714,6 @@
       S.route = route;
       S.progress = 0;
       S.navActive = true;
-      S.juncProgress = -1;
       S.progDrawn = -1;
       S.roadGeo = null;
       S.ann = { man: new Set(), cam: new Set(), over: new Set(), arrived: false };
@@ -791,7 +790,6 @@
       });
     } catch (e) { console.warn('drawRoute failed', e); }
     updateRouteProgress();
-    renderJunctionMarkers(true);
   }
 
   function routeColors() {
@@ -820,43 +818,7 @@
     try { S.routePassed.setPath(pts.map((p) => toLatLng(p[0], p[1]))); } catch (e) { /* noop */ }
   }
 
-  // 아직 지나지 않은 중간 교차로에 빨간 ✕ 핀
-  function juncIcon() {
-    return {
-      content: '<div class="junc-ico"><div class="junc-pin"><svg viewBox="0 0 26 26" width="26" height="26">' +
-        '<circle cx="13" cy="13" r="11" fill="#e5484d" stroke="#fff" stroke-width="2"/>' +
-        '<path d="M8.5 8.5 L17.5 17.5 M17.5 8.5 L8.5 17.5" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/></svg></div></div>',
-      size: new naver.maps.Size(26, 26),
-      anchor: new naver.maps.Point(13, 13)
-    };
-  }
-
-  function renderJunctionMarkers(force) {
-    if (!S.map || S.mapFailed) return;
-    if (!force && S.route && Math.abs(S.juncProgress - S.progress) < 3) return;
-    S.juncProgress = S.progress;
-    clearMarkerList(S.juncMarkers);
-    if (!S.route || !S.navActive) return;
-    const ms = S.route.maneuvers || [];
-    const list = [];
-    for (let i = 0; i < ms.length && list.length < 12; i++) {
-      const m = ms[i];
-      if (m.dist <= S.progress + 2) continue;
-      const js = m.junctions || [];
-      for (let k = 0; k < js.length && list.length < 12; k++) {
-        const jd = js[k].dist;
-        if (jd > S.progress + 3 && jd < m.dist - 1 && jd - S.progress <= 2500) list.push(js[k]);
-      }
-      if (m.dist - S.progress > 2600) break;
-    }
-    for (let i = 0; i < list.length; i++) {
-      const mk = new naver.maps.Marker({
-        position: toLatLng(list[i].lat, list[i].lng), map: S.map, icon: juncIcon(),
-        clickable: false, zIndex: 600
-      });
-      S.juncMarkers.push(mk);
-    }
-  }
+  // 지도 위 빨간 ✕ 중간 교차로 마커는 제거됨 — ✕ 표시는 턴 카드 SVG 다이어그램·목록에만 표시
 
   function fitRoute(route) {
     S.follow = true;
@@ -1481,7 +1443,6 @@
       updateCameraHud(speedKmh);
       updateBottomBar();
       updateRouteProgress();
-      renderJunctionMarkers(false);
       if (S.follow && !opts.noCenter) {
         // 클로즈업 주행 뷰: 내 차 하단 1/3 + 굵은 경로선
         applyFollowView(lat, lng, followZoomFor(speedKmh));
@@ -1708,7 +1669,6 @@
     S.destination = null;
     S.route = null;
     S.progress = 0;
-    S.juncProgress = -1;
     S.progDrawn = -1;
     S.roadGeo = null;
     S.shopToken++;
@@ -1717,7 +1677,6 @@
     if (S.routeLine) { try { S.routeLine.setMap(null); } catch (e) { /* noop */ } S.routeLine = null; }
     if (S.routePassed) { try { S.routePassed.setMap(null); } catch (e) { /* noop */ } S.routePassed = null; }
     if (S.destMarker) { try { S.destMarker.setMap(null); } catch (e) { /* noop */ } S.destMarker = null; }
-    clearMarkerList(S.juncMarkers);
     if (S.infoWin) { try { S.infoWin.close(); } catch (e) { /* noop */ } }
     $('camWarn').classList.add('hidden');
     $('camWarn').classList.remove('over');
