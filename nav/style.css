@@ -508,27 +508,22 @@ body.sb-collapsed .sidebar { display: none; }
 .overspeed-label { display: none !important; }
 
 /* ---------- 우측 중앙 세로 플로팅 컨트롤 ---------- */
-/* v33: 우측 컨트롤 바 추가 축소(48→38px) — 내부 버튼 32px */
+/* v33: 우측 컨트롤 바 추가 축소(48→38px) — 내부 버튼 32px
+   v51: 진행↑ 토글 제거 → + / − 줌 버튼 2개만 남긴 초슬림 바(36px) */
 .right-bar {
   position: fixed; right: 10px; top: 50%; transform: translateY(-50%); z-index: 490;
-  width: 38px; padding: 3px; border-radius: 19px; background: rgba(20, 25, 34, .9);
-  display: flex; flex-direction: column; align-items: center; gap: 1px;
+  width: 36px; padding: 3px; border-radius: 18px; background: rgba(20, 25, 34, .9);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .06);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
-.rb-follow {
-  width: 32px; height: 44px; border-radius: 16px; border: none; background: rgba(255, 255, 255, .09);
-  color: #cfd8e6; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  font-size: 9.5px; font-weight: 600; line-height: 1.1; gap: 0; padding: 0; white-space: nowrap;
-}
-.rb-follow.on { background: var(--blue); color: #fff; box-shadow: 0 0 16px rgba(29, 92, 255, .6); }
-.rb-follow .rb-arrow { font-size: 12px; line-height: 1; }
 .rb-btn {
-  width: 32px; height: 30px; border-radius: 12px; border: none; background: transparent;
+  width: 30px; height: 30px; border-radius: 12px; border: none; background: transparent;
   color: #fff; font-size: 21px; font-weight: 500; line-height: 1; display: flex; align-items: center; justify-content: center; padding: 0;
 }
-.rb-btn:active, .rb-follow:active { background: rgba(255, 255, 255, .13); }
-/* v45: 우측 바 '내 위치' 버튼 → 왼쪽 사이드바(#btnMyLoc)로 이동(.rb-loc 스타일 제거) */
+.rb-btn:active { background: rgba(255, 255, 255, .13); }
+/* v45: 우측 바 '내 위치' 버튼 → 왼쪽 사이드바(#btnMyLoc)로 이동(.rb-loc 스타일 제거)
+   v51: 우측 바 '진행↑' 토글 제거 — 진행 방향 추종(Heading-Up)은 기본 유지, 재중심은 왼쪽 사이드바 '내 위치' */
 
 /* ---------- 하단 현재 도로명 알약 ---------- */
 .road-pill {
@@ -740,13 +735,24 @@ body.sb-collapsed .sidebar { display: none; }
 
 /* ---------- 지도 마커 (네이버 지도 HTML 아이콘) ---------- */
 .pos-ico, .dest-ico, .cam-ico, .junc-ico { background: none !important; border: none !important; }
-.pos-ico { width: 46px; height: 74px; }
+.pos-ico { position: relative; width: 58px; height: 68px; }
 .dest-ico { width: 46px; height: 46px; }
-.pos-rot { width: 46px; height: 74px; transform-origin: 50% 50%; }
-/* 내 차 마커: 위에서 내려다본 빨간 테슬라 (흰 후광 외곽선 + 바닥 그림자) */
-.pos-tesla {
-  display: block; width: 46px; height: 74px;
-  filter: drop-shadow(0 0 1.3px #fff) drop-shadow(0 0 1.3px #fff) drop-shadow(0 0 4px rgba(255, 255, 255, .7)) drop-shadow(0 3px 4px rgba(0, 0, 0, .55));
+.pos-rot { position: absolute; left: 0; top: 0; width: 58px; height: 68px; transform-origin: 50% 50%; pointer-events: none; }
+/* v51: 내 차 마커 = 실제 아기 얼굴 + 보라 모자 스티커(투명 PNG, 흰 외곽선·그림자 포함).
+   · .pos-baby 는 --map-rot-inv(-지도회전)로 지도 회전을 상쇄 → 2D/3D·정북 어느 때도 얼굴은 항상 똑바로(0deg)
+   · 3D(view3d)에서는 #mapTilt rotateX(38°)·scale(1.6) 원근 왜곡을 v50 처럼 역스케일로 상쇄 */
+#mapWrap .pos-baby {
+  position: absolute; left: 50%; bottom: 0; height: 63px; width: auto; margin-left: -26px;
+  display: block; pointer-events: none; user-select: none; -webkit-user-drag: none;
+  transform-origin: 50% 50%;
+  transform: rotate(var(--map-rot-inv, 0deg));
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .35));
+}
+body.view3d #mapWrap .pos-baby { transform: rotate(var(--map-rot-inv, 0deg)) scale(0.625, 0.7931); }
+/* 12시 방향 화살촉 — 진행 방향(Heading-Up 에선 위)을 가리킨다 */
+.pos-dir {
+  position: absolute; left: 50%; top: 0; width: 18px; height: 14px; margin-left: -9px; display: block;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .5));
 }
 .dest-pin {
   width: 46px; height: 46px; border-radius: 50%; background: #2563eb; border: 3px solid #fff;
@@ -839,10 +845,8 @@ body.sb-collapsed .sidebar { display: none; }
   .cw-num { font-size: 18px; }
   .cw-div { margin: 2px 0; }
   .overspeed-label { left: 50%; right: auto; transform: translateX(-50%); top: 8px; font-size: 15px; padding: 6px 12px; border-width: 2px; border-radius: 12px; max-width: calc(100vw - var(--sb-w) - 16px); white-space: normal; text-align: center; flex-wrap: wrap; }
-  .right-bar { right: 6px; width: 34px; padding: 2px; border-radius: 17px; }
-  .rb-follow { width: 30px; height: 40px; border-radius: 14px; font-size: 9px; }
-  .rb-follow .rb-arrow { font-size: 11px; }
-  .rb-btn { width: 30px; height: 28px; font-size: 19px; border-radius: 10px; }
+  .right-bar { right: 6px; width: 32px; padding: 2px; border-radius: 16px; }
+  .rb-btn { width: 28px; height: 28px; font-size: 19px; border-radius: 10px; }
   .bottom-bar { left: calc(var(--sb-w) + 6px); right: 6px; height: 36px; padding: 0 9px; gap: 7px; border-radius: 12px; }
   .bb-item { font-size: 12px; }
   .bb-arrive { gap: 3px; }

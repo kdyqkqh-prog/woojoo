@@ -270,30 +270,19 @@
     if (!S.tiltApplied) return r;
     return r + ' scale(' + (1 / TILT.scale).toFixed(4) + ', ' + (1 / (TILT.scale * TILT_COS)).toFixed(4) + ')';
   }
+  // v51: 내 차 마커 = 실제 우리 아들 얼굴 + 보라 모자 스티커(assets/mycar-baby.png) + 위쪽(12시) 방향 화살촉
+  //  · .pos-rot(화살촉)은 v50 처럼 rotate(h) 로 #mapWrap rotate(-h) 를 상쇄 → Heading-Up 에서 항상 12시(진행 방향)를 본다
+  //  · .pos-baby(얼굴)는 --map-rot-inv(-S.mapRot) 로 지도 회전을 상쇄 → 2D/3D·정북 어느 상태에서도 아기 얼굴이 항상 똑바로(0deg)
   function posIcon(h) {
     return {
-      content: '<div class="pos-ico"><div class="pos-rot" style="transform:' + posRotTransform(h) + '">' +
-        '<svg class="pos-tesla" viewBox="0 0 40 64" width="46" height="74" aria-hidden="true">' +
-        '<defs>' +
-        '<linearGradient id="teslaBody" x1="0" y1="0" x2="1" y2="1">' +
-        '<stop offset="0" stop-color="#ff5a4f"/><stop offset=".48" stop-color="#e11d48"/><stop offset="1" stop-color="#c81e1e"/>' +
-        '</linearGradient>' +
-        '<linearGradient id="teslaGlass" x1="0" y1="0" x2="0" y2="1">' +
-        '<stop offset="0" stop-color="#232f3d"/><stop offset="1" stop-color="#0a0f15"/>' +
-        '</linearGradient>' +
-        '</defs>' +
-        '<path d="M7 16.6 L3.6 17.8 C2.9 18.1 2.9 19.7 3.7 20 L7 21 Z" fill="#e11d48" stroke="#1a1f24" stroke-width="1.1" stroke-linejoin="round"/>' +
-        '<path d="M33 16.6 L36.4 17.8 C37.1 18.1 37.1 19.7 36.3 20 L33 21 Z" fill="#e11d48" stroke="#1a1f24" stroke-width="1.1" stroke-linejoin="round"/>' +
-        '<path d="M20 2.5 C25.8 2.5 30.2 5.2 31.6 10.2 C33 15 33.6 19 33.6 23 L33.6 45 C33.6 52.5 31 58.2 26 60.6 C24.2 61.5 22.1 62 20 62 C17.9 62 15.8 61.5 14 60.6 C9 58.2 6.4 52.5 6.4 45 L6.4 23 C6.4 19 7 15 8.4 10.2 C9.8 5.2 14.2 2.5 20 2.5 Z" fill="url(#teslaBody)" stroke="#1a1f24" stroke-width="1.5"/>' +
-        '<path d="M20 13.2 C23.8 13.2 26.6 14.9 27.8 18.2 C28.8 21 29 25 28.6 30 L27.6 43.6 C27 47.8 23.9 50.6 20 50.6 C16.1 50.6 13 47.8 12.4 43.6 L11.4 30 C11 25 11.2 21 12.2 18.2 C13.4 14.9 16.2 13.2 20 13.2 Z" fill="url(#teslaGlass)" stroke="#0a0f15" stroke-width="0.9"/>' +
-        '<path d="M14.8 20.6 C15.8 19.2 17.6 18.4 19.4 18.3 L18.6 31.5 L15.8 31.8 Z" fill="rgba(255,255,255,.10)"/>' +
-        '<path d="M9.1 8.9 C10.1 6.9 11.7 5.6 13.4 5.2 L14.2 6.7 C12.8 7.2 11.6 8.2 10.8 9.7 Z" fill="#ffffff"/>' +
-        '<path d="M30.9 8.9 C29.9 6.9 28.3 5.6 26.6 5.2 L25.8 6.7 C27.2 7.2 28.4 8.2 29.2 9.7 Z" fill="#ffffff"/>' +
-        '<path d="M10.7 58.2 C11.9 59.4 13.2 60.1 14.7 60.4 L14.1 61.7 C12.3 61.2 10.7 60.5 9.5 59.4 Z" fill="#ffb3ad"/>' +
-        '<path d="M29.3 58.2 C28.1 59.4 26.8 60.1 25.3 60.4 L25.9 61.7 C27.7 61.2 29.3 60.5 30.5 59.4 Z" fill="#ffb3ad"/>' +
+      content: '<div class="pos-ico">' +
+        '<img class="pos-baby" src="assets/mycar-baby.png" alt="" draggable="false" aria-hidden="true">' +
+        '<div class="pos-rot" style="transform:' + posRotTransform(h) + '">' +
+        '<svg class="pos-dir" viewBox="0 0 24 18" width="18" height="14" aria-hidden="true">' +
+        '<path d="M12 1.8 L21.2 14.6 Q22.3 16.2 20.4 16.2 L3.6 16.2 Q1.7 16.2 2.8 14.6 Z" fill="#2563eb" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round"/>' +
         '</svg></div></div>',
-      size: new naver.maps.Size(46, 74),
-      anchor: new naver.maps.Point(23, 37)
+      size: new naver.maps.Size(58, 68),
+      anchor: new naver.maps.Point(29, 34)
     };
   }
   function destIcon() {
@@ -3592,13 +3581,7 @@
 
   function updateRecenter() {
     applyMapTilt(); // v50: 3D 기울기 상태를 follow/overview 변화에 맞춰 갱신
-    const b = $('btnFollow');
-    if (b) {
-      b.classList.toggle('on', !!S.follow);
-      const t = $('followTxt');
-      if (t) t.textContent = S.follow ? '진행' : '북쪽';
-      b.title = S.follow ? '진행 방향 추종(Heading-Up) 중 · 누르면 재중심' : '정북(0°) 고정 · 누르면 진행 방향 추종으로';
-    }
+    // v51: 우측 '진행↑' 토글 버튼 제거 — 현재 위치 복귀·재중심은 왼쪽 사이드바 '내 위치' 버튼(#btnMyLoc) 하나뿐
     // v45: 왼쪽 사이드바 '내 위치' 버튼도 추종 ON 일 때 .on 활성 표시
     const ml = $('btnMyLoc');
     if (ml) {
@@ -5595,7 +5578,6 @@
       if (kmClearEl) kmClearEl.addEventListener('click', () => { kmSetKey(''); toast('카카오 길찾기 키를 삭제했습니다 · OSRM 무료 길찾기로 안내합니다', 2000); });
     }
 
-    $('btnFollow').addEventListener('click', recenterNow);
     $('btnMyLoc').addEventListener('click', recenterNow);
     $('btnZoomIn').addEventListener('click', () => { if (S.map && !S.mapFailed) S.map.setZoom(clamp(S.map.getZoom() + 1, 6, 20), false); });
     $('btnZoomOut').addEventListener('click', () => { if (S.map && !S.mapFailed) S.map.setZoom(clamp(S.map.getZoom() - 1, 6, 20), false); });

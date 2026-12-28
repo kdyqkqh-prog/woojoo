@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=50">
+<link rel="stylesheet" href="style.css?v=51">
 </head>
 <body class="theme-light">
 
@@ -181,11 +181,8 @@
 </div>
 </div>
 
-<!-- 우측 중앙 세로 플로팅 컨트롤 -->
+<!-- 우측 중앙 세로 플로팅 컨트롤 (v51: 진행↑ 토글 제거 → +/− 줌 2개만) -->
 <div id="rightBar" class="right-bar">
-  <button id="btnFollow" class="rb-follow on" title="진행 방향 추종 · 누르면 재중심">
-    <span id="followTxt">진행</span><span class="rb-arrow">↑</span>
-  </button>
   <button id="btnZoomIn" class="rb-btn" title="확대" aria-label="확대">+</button>
   <button id="btnZoomOut" class="rb-btn" title="축소" aria-label="축소">−</button>
 </div>
@@ -408,6 +405,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=50"></script>
+<script src="app.js?v=51"></script>
 </body>
 </html>
