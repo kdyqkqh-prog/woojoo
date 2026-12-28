@@ -216,7 +216,7 @@ body.sb-collapsed .sidebar { display: none; }
 .tc-headtext { flex: 1; min-width: 0; }
 .turn-dist { font-size: 45px; font-weight: 700; line-height: 1; letter-spacing: -0.6px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .turn-dist small { font-size: 22px; font-weight: 700; margin-left: 1px; color: #d7dee9; }
-.turn-main { margin-top: 4px; font-size: 11px; font-weight: 600; line-height: 1.25; color: #f1f5fa; white-space: normal; word-break: keep-all; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.turn-main { margin-top: 4px; font-size: 11px; font-weight: 600; line-height: 1.25; color: #a9b5c6; white-space: normal; word-break: keep-all; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .turn-main.long { font-size: 10px; }
 .turn-sub { margin-top: 2px; font-size: 10px; font-weight: 500; line-height: 1.25; color: #9aa7ba; white-space: normal; word-break: keep-all; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .turn-sub:empty { display: none; }
