@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>제로 웹내비 · 테슬라</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="map"></div>
+
+<!-- 상단 좌측: 검색 / 즐겨찾기 / 메뉴 -->
+<header id="topbar">
+  <button id="btnSearch" class="pill primary">🔍 <span>목적지</span></button>
+  <button id="btnFavHome" class="pill">🏠 우리집</button>
+  <button id="btnFavWork" class="pill">🏢 원타워</button>
+  <button id="btnMore" class="pill">☰</button>
+</header>
+
+<!-- 상단 중앙: 다음 회전 카드 -->
+<div id="turnCard" class="turn-card hidden">
+  <div id="turnArrow" class="turn-arrow">↑</div>
+  <div class="turn-texts">
+    <div id="turnMain" class="turn-main">목적지를 선택하세요</div>
+    <div id="turnSub" class="turn-sub"></div>
+  </div>
+  <div class="turn-dist"><span id="turnDistNum">0</span><small id="turnDistUnit">m</small></div>
+</div>
+
+<!-- 과속 단속 카메라 경고 배너 -->
+<div id="camWarn" class="cam-warn hidden">
+  <div class="cam-warn-ico">📸</div>
+  <div class="cam-warn-txt">
+    <div id="camWarnTitle" class="cam-warn-title">전방 400m 과속 단속 카메라</div>
+    <div id="camWarnSub" class="cam-warn-sub">제한속도 60km/h</div>
+  </div>
+</div>
+
+<!-- 하단 우측: 속도 / ETA / 버튼 -->
+<div id="hud">
+  <div class="speed-wrap">
+    <div id="speedNum" class="speed-num">--</div>
+    <div class="speed-unit">km/h</div>
+    <div id="speedLim" class="speed-lim hidden">60</div>
+  </div>
+  <div id="hudEta" class="hud-eta">목적지를 선택하세요</div>
+  <div class="hud-btns">
+    <button id="btnVoice" class="hud-btn">🔊 음성 ON</button>
+    <button id="btnRecenter" class="hud-btn">◎ 재중심</button>
+  </div>
+</div>
+
+<!-- 하단 좌측: 상태 · 시뮬레이션 바 -->
+<div id="statusLine" class="status-line">카메라 데이터 불러오는 중…</div>
+<div id="simBar" class="sim-bar hidden">
+  <span class="sim-tag">🧪 시뮬</span>
+  <button id="simBarDown" aria-label="속도 내리기">−</button>
+  <b id="simBarSpeed">50 km/h</b>
+  <button id="simBarUp" aria-label="속도 올리기">＋</button>
+  <button id="simBarOver" class="warn">⚡ 과속 테스트</button>
+  <button id="simBarStop">■ 종료</button>
+</div>
+
+<!-- 시작 카드 (오디오 언락) -->
+<div id="startCard" class="start-card">
+  <div class="start-title">🚗 테슬라 웹 내비</div>
+  <div class="start-sub">버튼을 누르면 음성 안내와 위치 추적이 시작됩니다.</div>
+  <button id="btnStart" class="btn-start">▶ 안내 시작</button>
+</div>
+
+<!-- 속도 초과 전체 화면 빨간 테두리 -->
+<div id="overspeedEdge" aria-hidden="true"></div>
+<div id="overspeedLabel" class="overspeed-label hidden">
+  <span>⚠ 속도 초과</span><b id="overspeedLabelTxt">제한 60km/h</b>
+</div>
+
+<!-- 드로어 -->
+<div id="drawerMask" class="mask hidden"></div>
+<aside id="drawer" class="drawer hidden" aria-hidden="true">
+  <div class="drawer-head">
+    <div id="drawerTitle" class="drawer-title">목적지 검색</div>
+    <button id="drawerClose" class="drawer-close" aria-label="닫기">✕</button>
+  </div>
+  <div class="drawer-nav">
+    <button data-panel="search" class="dnav active">🔍 검색</button>
+    <button data-panel="shortcut" class="dnav">⌘ 단축어</button>
+    <button data-panel="settings" class="dnav">⚙ 설정·테스트</button>
+    <button data-panel="info" class="dnav">ℹ 데이터</button>
+  </div>
+  <div class="drawer-body">
+
+    <!-- 검색 -->
+    <section id="panel-search" class="panel">
+      <div class="search-row">
+        <input id="searchInput" type="search" placeholder="목적지 검색 (예: 부산역, 동래역)" autocomplete="off" enterkeyhint="search">
+        <button id="searchBtn" class="btn-primary">검색</button>
+      </div>
+      <div class="fav-row">
+        <button class="fav-chip" data-fav="home">🏠 우리집</button>
+        <button class="fav-chip" data-fav="work">🏢 원타워</button>
+      </div>
+      <div id="searchHint" class="hint">검색하면 첫 번째 결과로 바로 경로를 안내합니다.</div>
+      <div id="searchResults" class="results"></div>
+    </section>
+
+    <!-- 단축어 -->
+    <section id="panel-shortcut" class="panel hidden">
+      <div class="card">
+        <div class="card-title">아이폰 단축어 URL 템플릿</div>
+        <div class="url-box">
+          <code id="urlTplQ">https://kdyqkqh-prog.github.io/woojoo/nav/?q=</code>
+          <button id="copyTplQ" class="copy-btn">복사</button>
+        </div>
+        <div class="url-box">
+          <code id="urlTplLat">?lat=35.1157&amp;lng=129.0399&amp;name=부산역</code>
+          <button id="copyTplLat" class="copy-btn">복사</button>
+        </div>
+        <div class="hint">
+          <code>?q=목적지명</code> → 검색 후 첫 번째 결과로 즉시 경로 안내<br>
+          <code>?lat=위도&amp;lng=경도&amp;name=표시명</code> → 좌표로 바로 경로 안내
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">아이폰 단축어 3단계</div>
+        <ol class="steps">
+          <li>단축어 앱에서 <b>+</b> → <b>동작 추가</b> → <b>URL 열기</b>를 고릅니다.</li>
+          <li>URL 칸에 위 주소(<code>…/nav/?q=</code>)를 넣고, 주소 뒤에 <b>URL에 입력 요청</b> 동작을 붙여 목적지를 입력받게 합니다.</li>
+          <li>단축어 이름을 "내비"로 정하고 홈 화면에 추가하거나 <b>"시리야, 내비"</b>로 실행합니다. 말한 목적지가 입력으로 들어가 검색 후 첫 결과로 바로 안내합니다.</li>
+        </ol>
+        <div class="hint">예) <code>…/nav/?q=부산역</code> → 부산역 검색 후 첫 결과로 즉시 경로 안내<br>
+        <code>…/nav/?lat=35.1157&amp;lng=129.0399&amp;name=부산역</code> → 좌표로 바로 경로 안내</div>
+      </div>
+    </section>
+
+    <!-- 설정 · 시뮬레이션 -->
+    <section id="panel-settings" class="panel hidden">
+      <div class="card">
+        <div class="toggle-row"><span>🔊 음성 안내</span><button id="setVoice" class="toggle on">ON</button></div>
+        <div class="toggle-row"><span>📸 지도에 카메라 표시</span><button id="setCam" class="toggle on">ON</button></div>
+      </div>
+      <div class="card">
+        <div class="card-title">🧪 시뮬레이션 · 주차 중 테스트</div>
+        <div class="hint">현재 경로를 따라 가상 주행하며 교차로 카운트 안내 · 과속 경고 · 빨간 테두리를 확인합니다.</div>
+        <div class="sim-btns">
+          <button id="simStart" class="btn-secondary">▶ 현재 경로 시뮬레이션</button>
+          <button id="simHomeWork" class="btn-secondary">🏠→🏢 우리집→원타워 시뮬레이션</button>
+        </div>
+        <div class="sim-row">
+          <button id="setSimDown" class="sim-step">−10</button>
+          <span id="setSimSpeed">50 km/h</span>
+          <button id="setSimUp" class="sim-step">＋10</button>
+          <button id="setSimOverspeed" class="btn-danger">⚡ 과속 테스트</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 데이터 정보 -->
+    <section id="panel-info" class="panel hidden">
+      <div id="infoContent" class="info-content">
+        <div class="hint">데이터 정보를 불러오는 중…</div>
+      </div>
+    </section>
+
+  </div>
+</aside>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="leaflet/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
