@@ -239,34 +239,40 @@ body.sb-collapsed .sidebar { display: none; }
 .rnav-arr svg { display: block; width: 12px; height: 12px; }
 
 /* ---------- 단속카메라 배너: 턴 카드 바로 아래, 턴 카드와 같은 폭 ---------- */
+/* ---------- 단속카메라 경고: 카드 박스 없이 지도 위 글자만 (흰색 후광, 속도 초과 시 빨강) ---------- */
 .cam-warn {
-  position: relative; width: 100%; display: flex; align-items: center; gap: 10px;
-  padding: 7px 14px 7px 8px; border-radius: 20px;
-  background: #f7f3ea; color: #111827; border: 9px solid rgba(20, 25, 34, .93);
-  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .3);
+  position: relative; width: 100%; display: flex; align-items: center; gap: 8px;
+  padding: 2px; border: none; border-radius: 0; background: transparent;
+  box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 .cam-warn-badge {
-  flex: none; width: 68px; height: 68px; border-radius: 50%; background: #fffdf8;
-  border: 7px solid #d62828; display: flex; align-items: center; justify-content: center;
-  font-size: 28px; font-weight: 700; color: #14100a; font-variant-numeric: tabular-nums;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .28);
+  flex: none; width: 56px; height: 56px; border-radius: 50%; background: #fffdf8;
+  border: 6px solid #dc2626; display: flex; align-items: center; justify-content: center;
+  font-size: 24px; font-weight: 700; color: #14100a; font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px #fff, 0 3px 12px rgba(0, 0, 0, .45);
 }
-.cam-warn-txt { display: flex; flex-direction: column; line-height: 1.04; min-width: 0; }
-.cam-warn-dist { font-size: 38px; font-weight: 700; letter-spacing: -1.2px; color: #111827; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cam-warn-title { font-size: 19px; font-weight: 600; color: #111827; margin-top: 3px; white-space: nowrap; }
+.cam-warn-txt { flex: 1; display: flex; flex-direction: column; line-height: 1.04; min-width: 0; }
+.cam-warn-dist {
+  font-size: 38px; font-weight: 700; letter-spacing: -1.2px; color: #111827; font-variant-numeric: tabular-nums; white-space: nowrap;
+  text-shadow: -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff, 2px 2px 0 #fff, 0 0 5px rgba(255, 255, 255, .95), 0 2px 5px rgba(0, 0, 0, .35);
+}
+.cam-warn-title {
+  font-size: 19px; font-weight: 700; color: #111827; margin-top: 2px; white-space: nowrap;
+  text-shadow: -1.5px -1.5px 0 #fff, 1.5px -1.5px 0 #fff, -1.5px 1.5px 0 #fff, 1.5px 1.5px 0 #fff, 0 0 4px rgba(255, 255, 255, .95), 0 1px 4px rgba(0, 0, 0, .35);
+}
 .cam-warn-flag {
-  position: absolute; bottom: -13px; right: 12px; display: none;
-  padding: 4px 11px; border-radius: 11px; background: #e02424; color: #fff;
-  font-size: 13px; font-weight: 600; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); white-space: nowrap;
+  flex: none; position: static; display: none; margin-left: auto;
+  padding: 4px 10px; border-radius: 999px; background: #dc2626; color: #fff; border: 2px solid #fff;
+  font-size: 12px; font-weight: 700; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); white-space: nowrap;
 }
-/* 속도 초과: 화면 가장자리 빨간 테두리와 같은 빨간 테두리 + 빨간 발광 */
-.cam-warn.over { border-color: rgba(239, 68, 68, .92); animation: camPulse .65s ease-in-out infinite alternate; }
+/* 속도 초과: 빨간 글자·외곽선 + 빨간 발광 */
+.cam-warn.over .cam-warn-dist, .cam-warn.over .cam-warn-title { color: #dc2626; }
 .cam-warn.over .cam-warn-flag { display: block; }
-.cam-warn.over .cam-warn-badge { border-color: #e02424; }
+.cam-warn.over .cam-warn-badge { border-color: #dc2626; box-shadow: 0 0 0 2px #fff, 0 0 22px rgba(220, 38, 38, .95), 0 3px 12px rgba(0, 0, 0, .45); }
+.cam-warn.over { animation: camPulse .65s ease-in-out infinite alternate; }
 @keyframes camPulse {
-  from { box-shadow: 0 0 0 3px rgba(239, 68, 68, .4), 0 0 22px rgba(239, 68, 68, .6), 0 10px 30px rgba(0, 0, 0, .3); }
-  to { box-shadow: 0 0 0 6px rgba(239, 68, 68, .68), 0 0 46px rgba(239, 68, 68, .95), 0 10px 30px rgba(0, 0, 0, .3); }
+  from { filter: drop-shadow(0 0 2px rgba(220, 38, 38, .35)); }
+  to { filter: drop-shadow(0 0 10px rgba(220, 38, 38, .9)); }
 }
 
 /* ---------- 속도 초과 전체 화면 빨간 테두리 ---------- */
@@ -575,11 +581,11 @@ body.sb-collapsed .sidebar { display: none; }
   .lane-bar { padding: 7px 10px; border-radius: 15px; }
   .lane { padding: 0 6px; }
   .lane svg { width: 18px; height: 30px; }
-  .cam-warn { width: 100%; padding: 6px 12px 6px 7px; gap: 8px; border-radius: 16px; }
-  .cam-warn-badge { width: 52px; height: 52px; border-width: 5px; font-size: 21px; }
+  .cam-warn { width: 100%; padding: 2px 0; gap: 6px; }
+  .cam-warn-badge { width: 44px; height: 44px; border-width: 5px; font-size: 19px; }
   .cam-warn-dist { font-size: 28px; }
   .cam-warn-title { font-size: 15px; }
-  .cam-warn-flag { font-size: 11px; bottom: -10px; right: 10px; padding: 2px 8px; }
+  .cam-warn-flag { font-size: 10px; padding: 2px 7px; border-width: 1.5px; }
   .overspeed-label { left: 50%; right: auto; transform: translateX(-50%); top: 8px; font-size: 15px; padding: 6px 12px; max-width: calc(100vw - var(--sb-w) - 16px); white-space: normal; text-align: center; flex-wrap: wrap; }
   .right-bar { right: 6px; width: 52px; padding: 4px; border-radius: 26px; }
   .rb-follow { width: 44px; height: 54px; border-radius: 22px; font-size: 12px; }
