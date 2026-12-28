@@ -72,6 +72,7 @@
     ss: { timer: null, seq: 0 },
     favPick: null, favTimer: null, favSeq: 0,
     ann: { man: new Set(), cam: new Set(), over: new Set(), arrived: false },
+    camSec: { key: '', t: 0, prog: 0, sumD: 0, sumT: 0 },
     offRouteSince: 0, rerouting: false,
     geoDenied: false, lastGeo: null, moveTimer: null, zoomTimer: null,
     toastTimer: null,
@@ -2023,11 +2024,42 @@
     if (el && lim) el.textContent = String(lim);
   }
 
+  // 구간단속 남은시간(mm:ss) · 평균속도 추적
+  function fmtClock(sec) {
+    sec = Math.max(0, Math.round(sec));
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function resetCamSec() {
+    S.camSec.key = ''; S.camSec.sumD = 0; S.camSec.sumT = 0;
+  }
+
+  function updateCamSecPanel(c, d, lim, isPassing) {
+    const tr = S.camSec;
+    const key = Math.round(c.rdist) + '_' + lim + '_' + c.type;
+    const now = performance.now();
+    const prog = S.progress;
+    if (tr.key !== key) {
+      tr.key = key; tr.prog = prog; tr.t = now; tr.sumD = 0; tr.sumT = 0;
+    } else {
+      const dt = (now - tr.t) / 1000;
+      const dp = prog - tr.prog;
+      // 구간 배지가 띄어 있는 동안의 실제 주행 거리/시간을 누적해 평균속도를 낸다 (정지·점프 구간은 건너뜀)
+      if (dt > 0 && dt < 2.5 && dp > 0.05 && dp < 200) { tr.sumD += dp; tr.sumT += dt; }
+      tr.prog = prog; tr.t = now;
+    }
+    $('camWarnAvg').textContent = tr.sumT > 0.2 ? String(Math.round((tr.sumD / tr.sumT) * 3.6)) : '--';
+    // 남은시간 = 남은 거리 ÷ 제한속도 (mm:ss, 0 미만 방지)
+    $('camWarnEta').textContent = isPassing ? '0:00' : fmtClock(d / (lim / 3.6));
+  }
+
   function updateCameraHud(speedKmh) {
     const warn = $('camWarn');
     if (!S.navActive || !S.route) {
       warn.classList.add('hidden');
       warn.classList.remove('over', 'section');
+      resetCamSec();
       setOverspeed(false);
       setSpeedLimitBadge(null);
       return;
@@ -2036,6 +2068,7 @@
     if (!c) {
       warn.classList.add('hidden');
       warn.classList.remove('over', 'section');
+      resetCamSec();
       setOverspeed(false);
       setSpeedLimitBadge(null);
       return;
@@ -2045,8 +2078,10 @@
     const isPassing = d <= 20;
     $('camWarnLim').textContent = lim > 0 ? String(lim) : '!';
     $('camWarnDist').textContent = isPassing ? '통과!' : fmtDistShort(d);
-    // 구간단속(type 2)만 거리 알약 아래 다크 '구간단속' 태그 표시
-    warn.classList.toggle('section', c.type === 2);
+    // 구간단속(type 2)만 원 안쪽 '구간' 글자 + 오른쪽 다크 박스(평균속도 / 남은시간) 표시
+    const isSection = c.type === 2;
+    warn.classList.toggle('section', isSection);
+    if (isSection) updateCamSecPanel(c, d, lim, isPassing); else resetCamSec();
     warn.classList.remove('hidden');
     setSpeedLimitBadge(lim > 0 ? lim : null);
 
@@ -2577,6 +2612,7 @@
     if (S.infoWin) { try { S.infoWin.close(); } catch (e) { /* noop */ } }
     $('camWarn').classList.add('hidden');
     $('camWarn').classList.remove('over', 'section');
+    resetCamSec();
     $('turnCard').classList.add('hidden');
     $('roadPill').classList.add('hidden');
     setOverspeed(false);

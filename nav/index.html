@@ -122,15 +122,29 @@
 <!-- 차선 안내 (OSRM lanes 실제 데이터가 있을 때만 표시) -->
 <div id="laneBar" class="lane-bar hidden" aria-label="차선 안내"></div>
 
-<!-- 단속카메라 세로형 표지판 배지 (턴 카드 아래 가운데 · [📷 제한속도] 원 + 빨간 [거리] 알약, 구간단속은 아래 다크 태그) -->
+<!-- 단속카메라 세로형 표지판 배지 (턴 카드 아래 가운데 · [📷 제한속도] 원 + 빨간 [거리] 알약) -->
+<!-- 구간단속(type 2): 원 안쪽 위 카메라 대신 '구간' 글자 + 바로 오른쪽 다크 박스(평균속도 / 남은시간) -->
 <div id="camWarn" class="cam-warn hidden">
-  <div class="cam-warn-circle">
-    <svg class="cam-warn-ic" viewBox="0 0 30 18" aria-hidden="true"><rect x="1" y="3" width="19" height="12" rx="3.6"/><circle cx="7.2" cy="9" r="2.5" fill="#fff"/><circle cx="13.6" cy="9" r="2.5" fill="#fff"/><path d="M20 6.8 L27.4 3.6 V14.4 L20 11.2 Z"/></svg>
-    <span id="camWarnLim" class="cam-warn-lim">60</span>
+  <div class="cam-warn-sign">
+    <div class="cam-warn-circle">
+      <svg class="cam-warn-ic" viewBox="0 0 30 18" aria-hidden="true"><rect x="1" y="3" width="19" height="12" rx="3.6"/><circle cx="7.2" cy="9" r="2.5" fill="#fff"/><circle cx="13.6" cy="9" r="2.5" fill="#fff"/><path d="M20 6.8 L27.4 3.6 V14.4 L20 11.2 Z"/></svg>
+      <span id="camWarnKind" class="cam-warn-kind">구간</span>
+      <span id="camWarnLim" class="cam-warn-lim">60</span>
+    </div>
+    <div class="cam-warn-plate">
+      <div id="camWarnDist" class="cam-warn-dist">330m</div>
+    </div>
   </div>
-  <div class="cam-warn-plate">
-    <div id="camWarnDist" class="cam-warn-dist">330m</div>
-    <div id="camWarnTag" class="cam-warn-tag">구간단속</div>
+  <div id="camWarnSide" class="cam-warn-side">
+    <div class="cw-row">
+      <span class="cw-lbl">평균속도</span>
+      <b id="camWarnAvg" class="cw-num">--</b>
+    </div>
+    <div class="cw-div"></div>
+    <div class="cw-row">
+      <span class="cw-lbl">남은시간</span>
+      <b id="camWarnEta" class="cw-num">0:00</b>
+    </div>
   </div>
 </div>
 </div>
