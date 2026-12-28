@@ -38,8 +38,9 @@
     map: null, attribCtl: null,
     theme: 'liberty', glLayer: null, glMap: null, glReady: false, glFailed: false, baseMode: null, rasterLayer: null,
     userZoom: null, autoView: false, userZooming: false,
-    camLayer: null, corridorLayer: null, routeCase: null, routeLine: null,
+    camLayer: null, corridorLayer: null, juncLayer: null, routeCase: null, routeLine: null, routePassed: null,
     posMarker: null, destMarker: null,
+    juncProgress: -1, progDrawn: -1, roadGeo: null, roadGeoBusy: false, roadGeoLastTry: 0, sbCollapsed: false,
     camIndex: null, tiles: new Map(), tilePromises: new Map(), loadedCamCount: 0,
     pos: { lat: HOME.lat, lng: HOME.lng, heading: 0, speed: null, source: 'fallback' },
     follow: true,
@@ -78,7 +79,7 @@
   }
   function fmtDistShort(m) {
     if (m >= 1000) return (m / 1000).toFixed(1) + 'km';
-    return Math.round(m / 10) * 10 + 'm';
+    return Math.max(10, Math.round(m / 10) * 10) + 'm';
   }
   function typeLabelFull(t) {
     return { 0: '속도 단속', 1: '신호·과속 단속', 2: '구간단속', 3: '기타(주정차·전용차로 등)', 4: 'OpenStreetMap 보충' }[t] || '단속';
@@ -183,6 +184,7 @@
     addBaseMap();
     S.camLayer = L.layerGroup().addTo(S.map);
     S.corridorLayer = L.layerGroup().addTo(S.map);
+    S.juncLayer = L.layerGroup().addTo(S.map);
     S.posMarker = L.marker([HOME.lat, HOME.lng], { icon: posIcon(0), interactive: false, keyboard: false, zIndexOffset: 900 }).addTo(S.map);
     S.map.on('moveend', () => {
       clearTimeout(S.moveTimer);
@@ -311,14 +313,16 @@
     if (meta) meta.setAttribute('content', '#f1f5f9');
     const btn = $('btnTheme');
     if (btn) {
-      btn.textContent = simple ? '🏙 상세' : '🧼 심플';
-      btn.title = simple ? '상세 지도(Liberty)로 전환' : '심플 지도(Positron)로 전환';
+      const lbl = $('themeLbl');
+      if (lbl) lbl.textContent = simple ? '상세' : '심플';
+      btn.title = simple ? '지금 심플(Positron) 지도 · 누르면 상세(Liberty)' : '지금 상세(Liberty) 지도 · 누르면 심플(Positron)';
       btn.setAttribute('aria-label', btn.title);
     }
     try { localStorage.setItem(THEME_KEY, S.theme); } catch (e) { /* noop */ }
     const rc = routeColors();
     if (S.routeCase) S.routeCase.setStyle({ color: rc['case'] });
     if (S.routeLine) S.routeLine.setStyle({ color: rc.line });
+    if (S.routePassed) S.routePassed.setStyle({ color: '#3b4252' });
     if (!opts.mapNotReady) setBaseStyle();
   }
 
@@ -634,10 +638,10 @@
         for (let e = 0; e < ent.length; e++) if (ent[e]) open++;
         if (open >= 2) {
           const j = projectToLine(it.location[1], it.location[0], line, cum);
-          if (j.dist < pm.dist - 0.5) junctions.push(j.dist);
+          if (j.dist < pm.dist - 0.5) junctions.push({ dist: j.dist, lat: it.location[1], lng: it.location[0] });
         }
       }
-      junctions.sort((a, b) => a - b);
+      junctions.sort((a, b) => a.dist - b.dist);
       maneuvers.push({
         idx: i,
         dist: pm.dist,
@@ -657,6 +661,7 @@
     }
     return {
       line: line, cum: cum, totalDist: cum[cum.length - 1], duration: r.duration,
+      startRoad: (steps[0] && steps[0].name || '').trim(),
       maneuvers: maneuvers, bbox: { minLat: minLat, maxLat: maxLat, minLng: minLng, maxLng: maxLng },
       corridor: [], warnCams: []
     };
@@ -689,6 +694,9 @@
       S.route = route;
       S.progress = 0;
       S.navActive = true;
+      S.juncProgress = -1;
+      S.progDrawn = -1;
+      S.roadGeo = null;
       S.ann = { man: new Set(), cam: new Set(), over: new Set(), arrived: false };
       S.offRouteSince = 0;
       drawRoute(route);
@@ -697,7 +705,7 @@
       S.destMarker.bindPopup('<div class="pop"><b>' + esc(dest.name || '목적지') + '</b><div class="pop-sub">도착지</div></div>');
       fitRoute(route);
       updateTurnCard();
-      updateHudEta();
+      updateBottomBar();
       updateCameraHud(S.sim.on ? S.sim.speed : S.pos.speed);
       setStatus('경로 완료 · 경로 주변 카메라 불러오는 중…');
       loadRouteCameras(route);
@@ -723,16 +731,76 @@
   function drawRoute(route) {
     if (S.routeCase) { S.map.removeLayer(S.routeCase); S.routeCase = null; }
     if (S.routeLine) { S.map.removeLayer(S.routeLine); S.routeLine = null; }
+    if (S.routePassed) { S.map.removeLayer(S.routePassed); S.routePassed = null; }
     const rc = routeColors();
-    // 굵고 선명한 경로선: 흰 외곽선 15px + 네비 블루 본선 10px
+    // 굵고 선명한 경로선: 흰 외곽선 15px + 네비 블루 본선 10px, 지나간 구간은 차콜 회색 #3b4252
     S.routeCase = L.polyline(route.line, { color: rc['case'], weight: 15, opacity: 0.98, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
     S.routeLine = L.polyline(route.line, { color: rc.line, weight: 10, opacity: 1, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
+    S.routePassed = L.polyline([], { color: '#3b4252', weight: 10, opacity: 1, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
+    S.progDrawn = -1;
+    updateRouteProgress();
+    renderJunctionMarkers(true);
+  }
+
+  // 지나간 경로 구간(#3b4252)을 현재 진행 지점까지 채운다.
+  function updateRouteProgress() {
+    if (!S.route || !S.routePassed) return;
+    const prog = clamp(S.progress, 0, S.route.totalDist);
+    if (S.progDrawn === prog) return;
+    S.progDrawn = prog;
+    if (prog < 1) { S.routePassed.setLatLngs([]); return; }
+    const line = S.route.line, cum = S.route.cum;
+    let lo = 0, hi = cum.length - 1;
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (cum[mid] <= prog) lo = mid; else hi = mid;
+    }
+    const pts = line.slice(0, lo + 1);
+    const a = line[lo], b = line[hi];
+    const seg = cum[hi] - cum[lo];
+    const t = seg > 0 ? clamp((prog - cum[lo]) / seg, 0, 1) : 0;
+    pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+    S.routePassed.setLatLngs(pts);
+  }
+
+  // 아직 지나지 않은 중간 교차로에 빨간 ✕ 핀
+  function juncIcon() {
+    return L.divIcon({
+      className: 'junc-ico', iconSize: [26, 26], iconAnchor: [13, 13],
+      html: '<div class="junc-pin"><svg viewBox="0 0 26 26" width="26" height="26">' +
+        '<circle cx="13" cy="13" r="11" fill="#e5484d" stroke="#fff" stroke-width="2"/>' +
+        '<path d="M8.5 8.5 L17.5 17.5 M17.5 8.5 L8.5 17.5" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/></svg></div>'
+    });
+  }
+
+  function renderJunctionMarkers(force) {
+    if (!S.juncLayer) return;
+    if (!force && S.route && Math.abs(S.juncProgress - S.progress) < 3) return;
+    S.juncProgress = S.progress;
+    S.juncLayer.clearLayers();
+    if (!S.route || !S.navActive) return;
+    const ms = S.route.maneuvers || [];
+    const list = [];
+    for (let i = 0; i < ms.length && list.length < 12; i++) {
+      const m = ms[i];
+      if (m.dist <= S.progress + 2) continue;
+      const js = m.junctions || [];
+      for (let k = 0; k < js.length && list.length < 12; k++) {
+        const jd = js[k].dist;
+        if (jd > S.progress + 3 && jd < m.dist - 1 && jd - S.progress <= 2500) list.push(js[k]);
+      }
+      if (m.dist - S.progress > 2600) break;
+    }
+    for (let i = 0; i < list.length; i++) {
+      const mk = L.marker([list[i].lat, list[i].lng], { icon: juncIcon(), interactive: false, keyboard: false, zIndexOffset: 600 });
+      S.juncLayer.addLayer(mk);
+    }
   }
 
   function fitRoute(route) {
     const b = L.latLngBounds(route.line);
     const portrait = window.innerWidth < 760 || (window.innerHeight > window.innerWidth);
-    const pad = portrait ? { topLeft: [10, 150], bottomRight: [10, 150] } : { topLeft: [40, 190], bottomRight: [40, 130] };
+    const pad = portrait ? { topLeft: [10, 240], bottomRight: [10, 120] } : { topLeft: [90, 320], bottomRight: [100, 90] };
     S.autoView = true;
     S.map.fitBounds(b, { paddingTopLeft: pad.topLeft, paddingBottomRight: pad.bottomRight, animate: false });
     S.autoView = false;
@@ -780,41 +848,172 @@
     return null;
   }
 
+  function shortBlockText(desc, k) {
+    if (desc.kind === 'arrive') return '목적지';
+    if (desc.kind === 'straight') return k > 0 ? (k + 1) + '번째 블록 직진' : '계속 직진';
+    if (k === 0) return '바로 앞 ' + desc.verb;
+    return (k + 1) + '번째 블록 ' + desc.verb;
+  }
+
+  // SVG 교차로 미니 다이어그램 (IMG_2863 스타일)
+  function buildTurnSvg(next, desc, d, shown) {
+    const W = 132, H = 184;
+    const carX = 66, carY = 170;
+    const topY = 46, bendY = 104;
+    const mod = (next && next.modifier) || 'straight';
+    let dir = 'straight';
+    if (desc && desc.kind === 'arrive') dir = 'straight';
+    else if (mod === 'uturn') dir = 'uturn';
+    else if (mod.indexOf('left') >= 0) dir = 'left';
+    else if (mod.indexOf('right') >= 0) dir = 'right';
+    const arrowR = (x, y, col) => '<polygon points="' + (x - 3) + ',' + (y - 11) + ' ' + (x + 15) + ',' + y + ' ' + (x - 3) + ',' + (y + 11) + '" fill="' + col + '"/>';
+    const arrowL = (x, y, col) => '<polygon points="' + (x + 3) + ',' + (y - 11) + ' ' + (x - 15) + ',' + y + ' ' + (x + 3) + ',' + (y + 11) + '" fill="' + col + '"/>';
+    const arrowU = (x, y, col) => '<polygon points="' + (x - 11) + ',' + (y + 3) + ' ' + x + ',' + (y - 15) + ' ' + (x + 11) + ',' + (y + 3) + '" fill="' + col + '"/>';
+    let mainPath = '', altPath = '', head = '', altHead = '';
+    if (dir === 'right') {
+      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + bendY + ' Q' + carX + ' ' + topY + ' ' + (carX + 40) + ' ' + topY + ' L' + (W - 26) + ' ' + topY;
+      altPath = 'M' + carX + ' ' + bendY + ' Q' + carX + ' ' + topY + ' ' + (carX - 40) + ' ' + topY + ' L26 ' + topY;
+      head = arrowR(W - 24, topY, '#f1f5f9');
+      altHead = arrowL(24, topY, '#667080');
+    } else if (dir === 'left') {
+      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + bendY + ' Q' + carX + ' ' + topY + ' ' + (carX - 40) + ' ' + topY + ' L26 ' + topY;
+      altPath = 'M' + carX + ' ' + bendY + ' Q' + carX + ' ' + topY + ' ' + (carX + 40) + ' ' + topY + ' L' + (W - 26) + ' ' + topY;
+      head = arrowL(24, topY, '#f1f5f9');
+      altHead = arrowR(W - 24, topY, '#667080');
+    } else if (dir === 'uturn') {
+      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' 106 Q' + carX + ' 64 ' + (carX - 22) + ' 64 Q' + (carX - 44) + ' 64 ' + (carX - 44) + ' 106 L' + (carX - 44) + ' 128';
+      head = '<polygon points="' + (carX - 55) + ',126 ' + (carX - 44) + ',144 ' + (carX - 33) + ',126" fill="#f1f5f9"/>';
+    } else {
+      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' 28';
+      head = arrowU(carX, 26, '#f1f5f9');
+    }
+    // 지나칠 교차로: 도로 옆 막대 + 빨간 원형 ✕
+    const sideSign = dir === 'left' ? -1 : 1;
+    const jx = carX + sideSign * 40;
+    const stubX = carX + sideSign * 24;
+    const zoneTop = dir === 'straight' ? 68 : 108;
+    const zoneBottom = 150;
+    let marks = '';
+    let lastY = zoneBottom + 100;
+    const arr = (shown || []).slice().sort((a, b) => a.rem - b.rem);
+    for (let i = 0; i < arr.length; i++) {
+      const rem = arr[i].rem;
+      const f = d > 0 ? clamp(rem / d, 0, 1) : 0;
+      let y = zoneBottom - f * (zoneBottom - zoneTop);
+      if (lastY <= zoneBottom) y = Math.min(y, lastY - 21);
+      if (y < zoneTop) y = zoneTop;
+      lastY = y;
+      const ys = y.toFixed(1);
+      marks += '<line x1="' + (carX + sideSign * 7) + '" y1="' + ys + '" x2="' + stubX + '" y2="' + ys + '" stroke="#8f99a8" stroke-width="6" stroke-linecap="round" opacity=".85"/>' +
+        '<circle cx="' + jx + '" cy="' + ys + '" r="9.5" fill="#e5484d" stroke="#fff" stroke-width="1.8"/>' +
+        '<path d="M' + (jx - 3.8) + ' ' + (y - 3.8).toFixed(1) + ' L' + (jx + 3.8) + ' ' + (y + 3.8).toFixed(1) + ' M' + (jx + 3.8) + ' ' + (y - 3.8).toFixed(1) + ' L' + (jx - 3.8) + ' ' + (y + 3.8).toFixed(1) + '" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>';
+    }
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' +
+      (altPath ? '<path d="' + altPath + '" fill="none" stroke="#667080" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>' + altHead : '') +
+      '<path d="' + mainPath + '" fill="none" stroke="#6f7a8b" stroke-width="19" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>' +
+      '<path d="' + mainPath + '" fill="none" stroke="#eef3fa" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>' +
+      head + marks +
+      '<polygon points="' + (carX - 9) + ',' + (carY + 10) + ' ' + carX + ',' + (carY - 8) + ' ' + (carX + 9) + ',' + (carY + 10) + '" fill="#ffd43b" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round"/>' +
+      '</svg>';
+  }
+
+  function buildTurnList(next, desc, d, k, shown) {
+    let html = '<div class="tl-row tl-turn"><div class="tl-txt"><b>' + fmtDistShort(d) + '</b><span>' + esc(shortBlockText(desc, k)) + '</span></div></div>';
+    for (let i = 0; i < shown.length; i++) {
+      html += '<div class="tl-row tl-pass"><span class="tl-x">✕</span><div class="tl-txt"><b>' + fmtDistShort(shown[i].rem) + '</b><span>지나가세요</span></div></div>';
+    }
+    return html;
+  }
+
+  // 현재 도로명 (경로 step 이름 우선, 없으면 Photon 역지오코딩)
+  function currentRoadName() {
+    if (!S.route || !S.navActive) return '';
+    const ms = S.route.maneuvers || [];
+    let name = S.route.startRoad || '';
+    for (let i = 0; i < ms.length; i++) {
+      if (ms[i].dist <= S.progress + 4) { if (ms[i].road) name = ms[i].road; }
+      else break;
+    }
+    return name;
+  }
+
+  function updateRoadPill() {
+    const pill = $('roadPill');
+    if (!pill) return;
+    if (!S.route || !S.navActive) { pill.classList.add('hidden'); return; }
+    let name = currentRoadName();
+    const g = S.roadGeo;
+    if (!name && g && hav(g.lat, g.lng, S.pos.lat, S.pos.lng) <= 180) name = g.name;
+    if (!name) maybeReverseGeocode();
+    if (name) { $('roadName').textContent = name; pill.classList.remove('hidden'); }
+    else pill.classList.add('hidden');
+  }
+
+  function maybeReverseGeocode() {
+    if (S.roadGeoBusy) return;
+    const now = performance.now();
+    if (now - S.roadGeoLastTry < 1400) return;
+    S.roadGeoLastTry = now;
+    S.roadGeoBusy = true;
+    const lat = S.pos.lat, lng = S.pos.lng;
+    fetch('https://photon.komoot.io/reverse?lat=' + lat.toFixed(6) + '&lon=' + lng.toFixed(6) + '&limit=1')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const f = d && d.features && d.features[0];
+        const p = f && f.properties;
+        let nm = '';
+        if (p && p.name && (p.osm_key === 'highway' || p.type === 'street')) nm = p.name;
+        S.roadGeo = { lat: lat, lng: lng, name: nm };
+        if (nm && S.route && S.navActive && !currentRoadName() && hav(lat, lng, S.pos.lat, S.pos.lng) <= 250) {
+          $('roadName').textContent = nm;
+          $('roadPill').classList.remove('hidden');
+        }
+      })
+      .catch(() => { S.roadGeo = { lat: lat, lng: lng, name: '' }; })
+      .finally(() => { S.roadGeoBusy = false; });
+  }
+
   function updateTurnCard() {
     const card = $('turnCard');
-    if (!S.route || !S.navActive) { card.classList.add('hidden'); return; }
+    if (!S.route || !S.navActive) { card.classList.add('hidden'); updateRoadPill(); return; }
     card.classList.remove('hidden');
     const next = findNextManeuver(S.progress);
     if (!next) {
       $('turnArrow').textContent = '◎';
       $('turnMain').textContent = '목적지에 도착했습니다';
-      $('turnSub').textContent = S.destination ? S.destination.name : '';
+      $('turnSub').textContent = S.destination ? shortDestName(S.destination) : '';
       $('turnDistNum').textContent = '0';
       $('turnDistUnit').textContent = 'm';
+      $('turnSvg').innerHTML = buildTurnSvg(null, { kind: 'arrive' }, 0, []);
+      $('turnList').innerHTML = '<div class="tl-row tl-turn"><div class="tl-txt"><b>도착</b><span>목적지</span></div></div>';
+      updateRoadPill();
       if (!S.ann.arrived) { S.ann.arrived = true; speak('목적지에 도착했습니다.'); }
       return;
     }
     const d = Math.max(0, next.dist - S.progress);
     const desc = describeManeuver(next);
-    let k = 0;
+    const ahead = [];
     for (let i = 0; i < next.junctions.length; i++) {
       const j = next.junctions[i];
-      if (j > S.progress + 3 && j < next.dist - 1) k++;
+      if (j.dist > S.progress + 3 && j.dist < next.dist - 1) ahead.push({ dist: j.dist, rem: j.dist - S.progress, lat: j.lat, lng: j.lng });
     }
-    let main, sub;
+    const k = ahead.length;
+    let main, sub = '';
     if (desc.kind === 'arrive') {
       main = d <= 25 ? '목적지에 도착했습니다' : '목적지까지 진행';
-      sub = (S.destination ? S.destination.name : '') + (next.road ? ' · ' + next.road : '');
+      sub = (S.destination ? shortDestName(S.destination) : '') + (next.road ? ' · ' + next.road : '');
     } else if (desc.kind === 'straight') {
       main = k > 0 ? (k + 1) + '번째 블록 직진' : '계속 직진';
-      sub = '약 ' + fmtDist(d) + (next.road ? ' · ' + next.road : '');
+      if (next.road) main += ' · ' + next.road;
     } else {
       main = blockManeuverText(desc, k).screen;
-      sub = '약 ' + fmtDist(d) + (next.road ? ' · ' + next.road : '');
+      if (next.road) main += ' · ' + next.road;
     }
+    // 지나칠 교차로: 가까운 3곳까지, 목록은 먼 곳(위) → 가까운 곳(아래) 순
+    const shown = ahead.slice(0, 3).reverse();
     $('turnArrow').textContent = desc.arrow;
     $('turnMain').textContent = main;
-    $('turnMain').classList.toggle('long', main.length > 20);
+    $('turnMain').classList.toggle('long', main.length > 22);
     $('turnSub').textContent = sub;
     if (d >= 1000) {
       $('turnDistNum').textContent = (d / 1000).toFixed(1);
@@ -823,6 +1022,9 @@
       $('turnDistNum').textContent = d < 10 ? '0' : String(Math.round(d / 10) * 10);
       $('turnDistUnit').textContent = 'm';
     }
+    $('turnSvg').innerHTML = buildTurnSvg(next, desc, d, shown);
+    $('turnList').innerHTML = buildTurnList(next, desc, d, k, shown);
+    updateRoadPill();
     // 음성: 500m / 150m / 직전(30m)
     const ths = [500, 150, 30];
     let chosen = null;
@@ -873,24 +1075,30 @@
       edge.classList.add('on');
       lab.classList.remove('hidden');
       $('overspeedLabelTxt').textContent = '제한 ' + lim + 'km/h' + (speed != null ? ' · 현재 ' + Math.round(speed) + 'km/h' : '');
-      $('speedNum').classList.add('over');
+      $('barSpeed').classList.add('over');
     } else {
       edge.classList.remove('on');
       lab.classList.add('hidden');
-      $('speedNum').classList.remove('over');
+      $('barSpeed').classList.remove('over');
     }
   }
 
   function setSpeedLimitBadge(lim) {
-    const el = $('speedLim');
-    if (lim) { el.textContent = lim; el.classList.remove('hidden'); }
-    else el.classList.add('hidden');
+    const el = $('camWarnLim');
+    if (el && lim) el.textContent = String(lim);
+  }
+
+  function camLabelOf(c) {
+    if (c.type === 2) return '구간단속';
+    if (c.lim === 30) return '어린이 보호구역';
+    return '과속 단속';
   }
 
   function updateCameraHud(speedKmh) {
     const warn = $('camWarn');
     if (!S.navActive || !S.route) {
       warn.classList.add('hidden');
+      warn.classList.remove('over');
       setOverspeed(false);
       setSpeedLimitBadge(null);
       return;
@@ -906,12 +1114,10 @@
     const d = Math.max(0, c.rdist - S.progress);
     const lim = c.lim;
     const isPassing = d <= 20;
-    const label = c.type === 2 ? '구간단속' : '과속 단속';
-    $('camWarnTitle').textContent = isPassing ? '지금 ' + label + ' 카메라 통과!' : '전방 ' + fmtDistShort(d) + ' ' + label + ' 카메라';
-    let sub = lim > 0 ? '제한속도 ' + lim + 'km/h' : '제한속도 정보 없음';
-    if (speedKmh != null && lim > 0) sub += ' · 현재 ' + Math.round(speedKmh) + 'km/h';
-    if (c.cnt > 1) sub += ' · 같은 위치 ' + c.cnt + '대';
-    $('camWarnSub').textContent = sub;
+    const label = camLabelOf(c);
+    $('camWarnLim').textContent = lim > 0 ? String(lim) : '!';
+    $('camWarnDist').textContent = isPassing ? '통과!' : fmtDistShort(d);
+    $('camWarnTitle').textContent = label;
     warn.classList.remove('hidden');
     setSpeedLimitBadge(lim > 0 ? lim : null);
 
@@ -928,7 +1134,7 @@
     if (chosen != null) {
       for (let i = 0; i < ths.length; i++) if (ths[i] >= chosen) S.ann.cam.add(key + ':' + ths[i]);
       const dd = Math.max(10, Math.round(d / 10) * 10);
-      speak('전방 ' + dd + '미터, 시속 ' + lim + '킬로미터 ' + (c.type === 2 ? '구간단속' : '과속 단속') + ' 구간입니다.');
+      speak('전방 ' + dd + '미터, 시속 ' + lim + '킬로미터 ' + label + ' 구간입니다.');
       beep(2);
     }
     if (over && !S.ann.over.has(key)) {
@@ -940,30 +1146,64 @@
     }
   }
 
-  /* ---------------- HUD ---------------- */
+  /* ---------------- HUD (하단 상태바) ---------------- */
+  function shortDestName(d) {
+    if (!d) return '';
+    if (Math.abs(d.lat - FAVS.home.lat) < 0.0005 && Math.abs(d.lng - FAVS.home.lng) < 0.0005) return FAVS.home.label;
+    if (Math.abs(d.lat - FAVS.work.lat) < 0.0005 && Math.abs(d.lng - FAVS.work.lng) < 0.0005) return FAVS.work.label;
+    return d.name || '목적지';
+  }
+
   function updateHudSpeed(speedKmh) {
-    const el = $('speedNum');
+    const el = $('barSpeed');
+    if (!el) return;
     if (speedKmh == null || isNaN(speedKmh)) {
-      el.textContent = '--';
-      el.classList.add('nospeed');
+      el.textContent = '-- km/h';
+      el.classList.remove('over');
     } else {
-      el.textContent = String(Math.round(speedKmh));
-      el.classList.remove('nospeed');
+      el.textContent = Math.round(speedKmh) + ' km/h';
     }
   }
 
-  function updateHudEta() {
-    const el = $('hudEta');
-    if (!S.route || !S.navActive) { el.textContent = '목적지를 선택하세요'; return; }
+  function updateBottomBar() {
+    if (!$('bottomBar')) return;
+    if (!S.route || !S.navActive) {
+      $('barArrive').textContent = '--:--';
+      $('barMin').textContent = '--분';
+      $('barDist').textContent = '--';
+      $('barDest').textContent = S.destination ? shortDestName(S.destination) : '목적지를 선택하세요';
+      return;
+    }
     const rem = Math.max(0, S.route.totalDist - S.progress);
     const dur = S.route.duration * (S.route.totalDist > 0 ? rem / S.route.totalDist : 0);
     const min = Math.max(0, Math.round(dur / 60));
-    el.textContent = 'ETA ' + min + '분 · ' + (rem >= 1000 ? (rem / 1000).toFixed(1) + 'km' : Math.round(rem) + 'm');
+    const arr = new Date(Date.now() + dur * 1000);
+    const hh = String(arr.getHours()).padStart(2, '0');
+    const mm = String(arr.getMinutes()).padStart(2, '0');
+    $('barArrive').textContent = hh + ':' + mm;
+    $('barMin').textContent = min + '분';
+    $('barDist').textContent = rem >= 1000 ? (rem / 1000).toFixed(1) + 'km' : Math.max(10, Math.round(rem / 10) * 10) + 'm';
+    $('barDest').textContent = shortDestName(S.destination);
   }
 
   function updateRecenter() {
-    const b = $('btnRecenter');
-    if (S.follow) b.classList.remove('pulse'); else b.classList.add('pulse');
+    const b = $('btnFollow');
+    if (!b) return;
+    b.classList.toggle('on', !!S.follow);
+    const t = $('followTxt');
+    if (t) t.textContent = S.follow ? '진행' : '북쪽';
+    b.title = S.follow ? '진행 방향 추종 중 · 누르면 재중심' : '북쪽 고정 · 누르면 진행 방향 추종으로';
+  }
+
+  function recenterNow() {
+    S.follow = true;
+    S.userZoom = null;
+    updateRecenter();
+    if (S.route && S.navActive) {
+      applyFollowView(S.pos.lat, S.pos.lng, drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed));
+    } else if (S.map) {
+      S.map.setView([S.pos.lat, S.pos.lng], Math.max(S.map.getZoom(), 14));
+    }
   }
 
   /* ---------------- 위치 반영 (GPS / 시뮬 공용) ---------------- */
@@ -995,7 +1235,9 @@
 
       updateTurnCard();
       updateCameraHud(speedKmh);
-      updateHudEta();
+      updateBottomBar();
+      updateRouteProgress();
+      renderJunctionMarkers(false);
       if (S.follow && !opts.noCenter) {
         // 클로즈업 주행 뷰: 내 차 하단 1/3 + 굵은 경로선
         applyFollowView(lat, lng, followZoomFor(speedKmh));
@@ -1067,6 +1309,7 @@
     hideStartCard();
     S.sim.on = true;
     S.sim.s = 0;
+    S.progress = 0;
     S.sim.last = performance.now();
     S.navActive = true;
     S.follow = true;
@@ -1092,6 +1335,7 @@
       setSpeedLimitBadge(null);
       $('camWarn').classList.add('hidden');
     }
+    updateBottomBar();
   }
 
   function simTick() {
@@ -1212,9 +1456,48 @@
     if (name === 'search') setTimeout(() => { try { $('searchInput').focus(); } catch (e) { } }, 80);
   }
 
+  /* ---------------- 안내 종료 · 사이드바 접기 ---------------- */
+  function stopNav() {
+    if (!S.route && !S.navActive) { toast('진행 중인 안내가 없습니다'); return; }
+    if (S.sim.on) stopSim(false);
+    S.navActive = false;
+    S.destination = null;
+    S.route = null;
+    S.progress = 0;
+    S.juncProgress = -1;
+    S.progDrawn = -1;
+    S.roadGeo = null;
+    S.ann = { man: new Set(), cam: new Set(), over: new Set(), arrived: false };
+    if (S.routeCase) { S.map.removeLayer(S.routeCase); S.routeCase = null; }
+    if (S.routeLine) { S.map.removeLayer(S.routeLine); S.routeLine = null; }
+    if (S.routePassed) { S.map.removeLayer(S.routePassed); S.routePassed = null; }
+    if (S.destMarker) { S.map.removeLayer(S.destMarker); S.destMarker = null; }
+    if (S.juncLayer) S.juncLayer.clearLayers();
+    $('camWarn').classList.add('hidden');
+    $('camWarn').classList.remove('over');
+    $('turnCard').classList.add('hidden');
+    $('roadPill').classList.add('hidden');
+    setOverspeed(false);
+    setSpeedLimitBadge(null);
+    updateBottomBar();
+    updateRecenter();
+    toast('안내를 종료했습니다');
+  }
+
+  function setSidebarCollapsed(on) {
+    S.sbCollapsed = !!on;
+    document.body.classList.toggle('sb-collapsed', S.sbCollapsed);
+    const ex = $('btnExpand');
+    if (ex) ex.classList.toggle('hidden', !S.sbCollapsed);
+    if (S.map) setTimeout(() => S.map.invalidateSize(), 30);
+  }
+
   function toggleVoice() {
     S.voiceOn = !S.voiceOn;
-    $('btnVoice').textContent = S.voiceOn ? '🔊 음성 ON' : '🔇 음성 OFF';
+    const lbl = $('voiceLbl');
+    if (lbl) lbl.textContent = S.voiceOn ? '소리 켬' : '소리 끔';
+    const vb = $('btnVoice');
+    if (vb) vb.classList.toggle('muted', !S.voiceOn);
     const t = $('setVoice');
     t.textContent = S.voiceOn ? 'ON' : 'OFF';
     t.classList.toggle('on', S.voiceOn);
@@ -1339,6 +1622,17 @@
     $('btnMore').addEventListener('click', () => openDrawer('settings'));
     $('btnFavHome').addEventListener('click', () => startFav('home'));
     $('btnFavWork').addEventListener('click', () => startFav('work'));
+    $('btnCollapse').addEventListener('click', () => setSidebarCollapsed(true));
+    $('btnExpand').addEventListener('click', () => setSidebarCollapsed(false));
+    $('btnReroute').addEventListener('click', () => {
+      if (!S.destination) { toast('먼저 목적지를 선택하세요'); openDrawer('search'); return; }
+      toast('현재 위치에서 다시 계산합니다');
+      computeRoute(S.destination, { lat: S.pos.lat, lng: S.pos.lng });
+    });
+    $('btnFit').addEventListener('click', () => {
+      if (S.route) fitRoute(S.route); else toast('표시할 경로가 없습니다');
+    });
+    $('btnStop').addEventListener('click', stopNav);
 
     $('drawerClose').addEventListener('click', closeDrawer);
     $('drawerMask').addEventListener('click', closeDrawer);
@@ -1353,16 +1647,10 @@
     $('setCam').addEventListener('click', toggleCam);
     $('btnTheme').addEventListener('click', toggleTheme);
 
-    $('btnRecenter').addEventListener('click', () => {
-      S.follow = true;
-      S.userZoom = null;
-      updateRecenter();
-      if (S.route && S.navActive) {
-        applyFollowView(S.pos.lat, S.pos.lng, drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed));
-      } else {
-        S.map.setView([S.pos.lat, S.pos.lng], Math.max(S.map.getZoom(), 14));
-      }
-    });
+    $('btnFollow').addEventListener('click', recenterNow);
+    $('btnMyLoc').addEventListener('click', recenterNow);
+    $('btnZoomIn').addEventListener('click', () => { if (S.map) S.map.zoomIn(0.5); });
+    $('btnZoomOut').addEventListener('click', () => { if (S.map) S.map.zoomOut(0.5); });
 
     $('simStart').addEventListener('click', () => startSim(false));
     $('simHomeWork').addEventListener('click', () => startSim(true));
@@ -1391,12 +1679,13 @@
     initMap();
     bindUI();
     updateHudSpeed(null);
-    updateHudEta();
+    updateBottomBar();
     updateStatusLine();
     updateRecenter();
     loadIndex();
     startGeo();
     handleUrlParams();
+    setInterval(updateBottomBar, 15000);
     window.__nav = S;
   }
 
