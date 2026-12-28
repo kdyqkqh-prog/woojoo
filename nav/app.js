@@ -250,6 +250,7 @@
       if (need.length) await Promise.all(need.map(ensureTile));
     }
     renderMapCameras();
+    if (S.route) drawCorridorMarkers();
   }
 
   function camPopup(c) {
@@ -317,10 +318,11 @@
     S.corridorLayer.clearLayers();
     if (!S.route || !S.camShow) return;
     const list = (S.route.corridor || []).slice(0, 500);
+    const small = S.map.getZoom() < 15.5;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       const arr = [c.lat, c.lng, c.lim, c.type, c.cnt, c.name];
-      const m = L.marker([c.lat, c.lng], { icon: camIcon(arr, false, true), keyboard: false });
+      const m = L.marker([c.lat, c.lng], { icon: camIcon(arr, small, true), keyboard: false });
       m.bindPopup(camPopup(arr));
       S.corridorLayer.addLayer(m);
     }
@@ -546,10 +548,8 @@
   function drawRoute(route) {
     if (S.routeCase) { S.map.removeLayer(S.routeCase); S.routeCase = null; }
     if (S.routeLine) { S.map.removeLayer(S.routeLine); S.routeLine = null; }
-    S.routeCase = L.polyline(route.line, { color: '#06263f', weight: 16, opacity: 0.9, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
-    S.routeLine = L.polyline(route.line, { color: '#38bdf8', weight: 8, opacity: 1, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
-    if (S.routeCase.bringToBack) S.routeCase.bringToBack();
-    if (S.routeLine.bringToBack) S.routeLine.bringToBack();
+    S.routeCase = L.polyline(route.line, { color: '#04203a', weight: 17, opacity: 0.95, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
+    S.routeLine = L.polyline(route.line, { color: '#4dd0ff', weight: 8, opacity: 1, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
   }
 
   function fitRoute(route) {
@@ -1207,6 +1207,7 @@
     loadIndex();
     startGeo();
     handleUrlParams();
+    window.__nav = S;
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
