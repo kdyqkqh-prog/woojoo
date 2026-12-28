@@ -254,6 +254,9 @@
       S.glReady = false;
       S.glMap.on('style.load', () => { S.glReady = true; });
       S.glMap.on('load', () => { S.glReady = true; });
+      // setStyle 로 스타일만 바꿀 때(diff)는 'style.load' 대신 dataType:'style' data 이벤트가 온다.
+      S.glMap.on('data', (e) => { if (e && e.dataType === 'style') S.glReady = true; });
+      S.glMap.on('idle', () => { S.glReady = true; });
       setTimeout(() => { if (S.glLayer && !S.glReady) onGlFail(); }, 12000);
     } catch (e) {
       console.error('maplibre init failed', e);
