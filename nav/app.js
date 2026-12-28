@@ -2706,10 +2706,8 @@
     renderLaneBar(next.lanes && next.lanes.length && desc.kind !== 'arrive' && d > 1 && d <= LANE_SHOW_DIST ? next.lanes : null);
     updateRoadPill();
     // 음성: 500m / 150m 사전 안내 · 80m 임박("잠시 후 …") — v37: "잠시 후" 멘트는 교차로 80m 이내에서만(시내 3~5초 전)
-    // v38: 갈림길·진입로·출구(fork / on ramp / off ramp)는 80m 임박 안내 뒤 교차로 30m 전에 한 번 더 안내
-    // (일반 회전은 500/150/80 그대로 — 30m 단계 없음 · next.idx:th 키로 중복 재생 방지)
-    const isFork = !!forkClipOf(next);
-    const ths = isFork ? [500, 150, 80, 30] : [500, 150, 80];
+    // v40: 갈림길 30m 직전 재안내 제거 — 갈림길·일반 회전 모두 500/150/80 (next.idx:th 키로 중복 재생 방지)
+    const ths = [500, 150, 80];
     let chosen = null;
     for (let i = 0; i < ths.length; i++) {
       const th = ths[i];
@@ -2751,7 +2749,7 @@
     // 상가명이 없는 방향 전환·유턴·큰 분기는 내장 MP3 (우선순위 큐 적용)
     const fbClip = maneuverClip(next, desc);
     // v37: 갈림길·진입로·출구(fork / on ramp / off ramp)는 전용 방향 클립으로 명확히 안내 (P2 임박 / P3 사전)
-    // v38: th=30(교차로 30m 전) 단계에서도 같은 forkClip 을 P2 로 한 번 더 재생 (turnPrio: d<=80 이면 2)
+    // v40: v38 의 30m 재안내 단계 제거 — fork 도 80m 임박 1회만
     const forkClip = forkClipOf(next);
     if (forkClip) { playClip(forkClip, turnPrio); return; }
     if (!sh) {
