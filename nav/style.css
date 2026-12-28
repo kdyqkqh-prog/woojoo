@@ -418,6 +418,8 @@ body.sb-collapsed .sidebar { display: none; }
   from { box-shadow: 0 4px 18px rgba(0, 0, 0, .45), 0 0 12px rgba(255, 45, 32, .4); }
   to { box-shadow: 0 4px 18px rgba(0, 0, 0, .45), 0 0 26px rgba(255, 45, 32, .85); }
 }
+/* v41: 중앙 상단 속도초과 카드 제거 — 사방 빨간 발광 테두리(#overspeedEdge)와 경고 음성은 유지 */
+.overspeed-label { display: none !important; }
 
 /* ---------- 우측 중앙 세로 플로팅 컨트롤 ---------- */
 /* v33: 우측 컨트롤 바 추가 축소(48→38px) — 내부 버튼 32px */
