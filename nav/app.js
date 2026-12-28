@@ -1494,8 +1494,9 @@
      IMG_2892 실차 사진에서 210m 왼쪽 파란 □ 사고의 원인 → 전부 인라인 SVG 로 교체. */
   const TURN_ARROW_SVG = {
     straight: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5"/></svg>',
-    left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 21 V12 Q15.5 7 10.5 7 H5"/><path d="M9 3 L5 7 L9 11"/></svg>',
-    right: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 21 V12 Q8.5 7 13.5 7 H19"/><path d="M15 3 L19 7 L15 11"/></svg>',
+    // v49: 일반 좌/우회전은 모서리가 굽은 곡선 대신 뚜렷한 90° 직각(┌─ / ─┐) 화살표
+    left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 21 V7 H5" stroke-linejoin="miter"/><path d="M9 3 L5 7 L9 11"/></svg>',
+    right: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 21 V7 H19" stroke-linejoin="miter"/><path d="M15 3 L19 7 L15 11"/></svg>',
     slight_left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21 V15.5 L7 6.5"/><path d="M7 12 V6.5 H12.5"/></svg>',
     slight_right: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21 V15.5 L17 6.5"/><path d="M11.5 6.5 H17 V12"/></svg>',
     uturn: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21 V10 Q8 4.5 12 4.5 Q16 4.5 16 10 V17"/><path d="M12 13.5 L16 17.5 L20 13.5"/></svg>',
@@ -2834,14 +2835,15 @@
     const arrowL = (x, y, col) => '<polygon points="' + (x + 3) + ',' + (y - 10) + ' ' + (x - 15) + ',' + y + ' ' + (x + 3) + ',' + (y + 10) + '" fill="' + col + '"/>';
     const arrowU = (x, y, col) => '<polygon points="' + (x - 11) + ',' + (y + 3) + ' ' + x + ',' + (y - 14) + ' ' + (x + 11) + ',' + (y + 3) + '" fill="' + col + '"/>';
     let mainPath = '', altPath = '', head = '', altHead = '';
+    // v49: 일반 좌/우회전은 90° 직각 꺾임(┌─ / ─┐) · 갈림길(fork/on ramp/off ramp)은 위 isFork Y자 분기 그대로
     if (dir === 'right') {
-      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + bendY + ' Q' + carX + ' ' + topY + ' ' + (carX + 40) + ' ' + topY + ' L' + (W - 26) + ' ' + topY;
-      altPath = 'M' + carX + ' ' + bendY + ' Q' + carX + ' ' + topY + ' ' + (carX - 40) + ' ' + topY + ' L26 ' + topY;
+      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + topY + ' L' + (W - 26) + ' ' + topY;
+      altPath = 'M' + carX + ' ' + topY + ' L26 ' + topY;
       head = arrowR(W - 24, topY, '#f1f5f9');
       altHead = arrowL(24, topY, '#667080');
     } else if (dir === 'left') {
-      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + bendY + ' Q' + carX + ' ' + topY + ' ' + (carX - 40) + ' ' + topY + ' L26 ' + topY;
-      altPath = 'M' + carX + ' ' + bendY + ' Q' + carX + ' ' + topY + ' ' + (carX + 40) + ' ' + topY + ' L' + (W - 26) + ' ' + topY;
+      mainPath = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + topY + ' L26 ' + topY;
+      altPath = 'M' + carX + ' ' + topY + ' L' + (W - 26) + ' ' + topY;
       head = arrowL(24, topY, '#f1f5f9');
       altHead = arrowR(W - 24, topY, '#667080');
     } else if (dir === 'uturn') {
@@ -2872,10 +2874,10 @@
         '<circle cx="' + jx + '" cy="' + ys + '" r="9.5" fill="#e5484d" stroke="#fff" stroke-width="1.8"/>' +
         '<path d="M' + (jx - 3.8) + ' ' + (y - 3.8).toFixed(1) + ' L' + (jx + 3.8) + ' ' + (y + 3.8).toFixed(1) + ' M' + (jx + 3.8) + ' ' + (y - 3.8).toFixed(1) + ' L' + (jx - 3.8) + ' ' + (y + 3.8).toFixed(1) + '" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>';
     }
-    return '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' +
-      (altPath ? '<path d="' + altPath + '" fill="none" stroke="#667080" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>' + altHead : '') +
-      '<path d="' + mainPath + '" fill="none" stroke="#6f7a8b" stroke-width="19" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>' +
-      '<path d="' + mainPath + '" fill="none" stroke="#eef3fa" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>' +
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" data-kind="' + (dir === 'left' || dir === 'right' ? 'right-angle-' + dir : dir) + '">' +
+      (altPath ? '<path d="' + altPath + '" fill="none" stroke="#667080" stroke-width="9" stroke-linecap="round" stroke-linejoin="miter" opacity=".55"/>' + altHead : '') +
+      '<path d="' + mainPath + '" fill="none" stroke="#6f7a8b" stroke-width="19" stroke-linecap="round" stroke-linejoin="miter" opacity=".55"/>' +
+      '<path d="' + mainPath + '" fill="none" stroke="#eef3fa" stroke-width="15" stroke-linecap="round" stroke-linejoin="miter"/>' +
       head + marks +
       '<polygon points="' + (carX - 8) + ',' + (carY + 7) + ' ' + carX + ',' + (carY - 5) + ' ' + (carX + 8) + ',' + (carY + 7) + '" fill="#ffd43b" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"/>' +
       '</svg>';

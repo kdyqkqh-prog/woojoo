@@ -295,10 +295,10 @@ body.sb-collapsed .sidebar { display: none; }
 /* 수평 정렬(v32): 턴 카드의 교차로 화살표(.tc-svg) 중심선과 같은 수직선!
    .turn-card padding-left 6 + .tc-diagram padding-left 3 + .tc-svg 폭 56/2 = 37px 중심 → margin-left = 37 - 35(배지 절반) = 2px
    (구간단속의 오른쪽 다크 박스는 표지판 오른쪽에 절대 배치라 정렬에 영향 없음) */
-/* v47: 단속 배지 + 어린이보호구역 세모 배지 나란한 행 (캠 없으면 세모 배지만 왼쪽에) */
+/* v49: 단속 배지 + 어린이보호구역 노란 배너 한 줄 — 합친 폭이 위 턴 카드(--card-w 232px)와 칼같이 같게 */
 .cam-row {
-  align-self: flex-start; margin-left: -2px; /* v46: .tc-svg 48px → 중심 6+3+24=33, 33-35=-2 */
-  display: flex; align-items: flex-start; gap: 10px;
+  align-self: flex-start; width: var(--card-w); max-width: 100%; margin-left: 0;
+  display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px;
 }
 .cam-warn {
   position: relative; align-self: flex-start; margin-left: 0; width: 70px;
@@ -366,23 +366,34 @@ body.sb-collapsed .sidebar { display: none; }
 }
 .cam-warn.over .cam-warn-dist { box-shadow: 0 0 16px 2px rgba(255, 45, 32, .7), 0 3px 10px rgba(0, 0, 0, .45); }
 
-/* ---------- v47: 🚸 어린이보호구역 노란 세모(▲) 어린이 표지판 + 아래 거리/단계 ---------- */
-.sz-warn { width: 68px; display: flex; flex-direction: column; align-items: center; }
-.sz-tri { width: 68px; filter: drop-shadow(0 3px 8px rgba(0, 0, 0, .5)); }
-.sz-tri svg { display: block; width: 68px; height: 62px; }
-.sz-plate {
-  position: relative; z-index: 1; margin-top: -11px; min-width: 62px;
-  display: flex; align-items: baseline; justify-content: center; gap: 3px;
-  box-sizing: border-box; padding: 3px 8px; border-radius: 8px;
-  background: #facc15; color: #111827; white-space: nowrap;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .45), inset 0 0 0 2px #b91c1c;
+/* ---------- v49: 🚸 어린이보호구역 — 한국 실제 도로 표지판(IMG_2900) 스타일 노란 배너 ----------
+   #camRow(232px) 안에서 [단속카메라 70px] + 8px + [노란 배너 flex:1] — 아래 파란 삼각형·30·문구 없이 남은 거리만 */
+.sz-warn {
+  flex: 1 1 0; min-width: 0; max-width: var(--card-w); align-self: stretch;
+  box-sizing: border-box; padding: 4px;
+  display: flex; font-size: 18px;
+  background: #ffd400; border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .5), 0 0 0 1px rgba(0, 0, 0, .28);
 }
-.sz-dist { font-size: 17px; font-weight: 800; line-height: 1.1; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
-.sz-phase { font-size: 10px; font-weight: 800; line-height: 1; }
-/* 보호구역 안(진입 후) — 삼각형 은은한 노란 강조 */
-.sz-warn.inside .sz-tri { filter: drop-shadow(0 0 10px rgba(250, 204, 21, .9)) drop-shadow(0 3px 8px rgba(0, 0, 0, .5)); }
-/* 구간단속 오른쪽 다크 박스와 겹치지 않게 */
-.cam-warn.section + .sz-warn { margin-left: 86px; }
+.sz-sign {
+  flex: 1; min-width: 0; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 3px 2px; border: 2.5px solid #111827; border-radius: 9px;
+  background: #ffd400; color: #111827; text-align: center; line-height: 1;
+}
+.sz-title { font-size: 1em; font-weight: 700; line-height: 1.05; letter-spacing: -1px; white-space: nowrap; }
+.sz-sub { font-size: .944em; font-weight: 700; line-height: 1.05; letter-spacing: .2px; white-space: nowrap; }
+.sz-plate { display: flex; align-items: baseline; justify-content: center; gap: .22em; margin-top: 2px; white-space: nowrap; }
+.sz-dist { font-size: 1.444em; font-weight: 700; line-height: 1.04; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.sz-phase { font-size: .778em; font-weight: 700; line-height: 1; letter-spacing: -.3px; }
+/* 보호구역 안(진입 후) — 노란 배너 은은한 노란 발광 */
+.sz-warn.inside {
+  box-shadow: 0 0 0 2px rgba(255, 212, 0, .9), 0 0 18px 3px rgba(255, 212, 0, .65), 0 6px 18px rgba(0, 0, 0, .5);
+}
+/* 단속카메라가 없을 때는 배너 혼자 턴 카드와 같은 232px 폭 · 글자는 한 단계 크게 */
+.cam-row:not(:has(.cam-warn:not(.hidden))) .sz-warn { font-size: 24px; }
+/* 구간단속(오른쪽 다크 박스 80px)과 겹치지 않게 배너는 다음 줄 풀와이드 */
+.cam-warn.section + .sz-warn { flex-basis: 100%; }
 
 /* ---------- 🚦 실시간 신호등 가로형 배지 (우측 상단 · 교차로 전방 400m) ---------- */
 /* 가로형 검은 하우징(#141922 원통) 안에 3구 원형 램프(빨·노·초) 가로 나열,
@@ -765,7 +776,7 @@ body.sb-collapsed .sidebar { display: none; }
   .hp-lane.h b { font-size: 14px; }
   .hp-lane.g b { font-size: 10.5px; }
   .hp-title { font-size: 11px; }
-  .cam-row { margin-left: 0; gap: 8px; }
+  .cam-row { width: 100%; margin-left: 0; gap: 8px; }
   .cam-warn { width: 62px; margin-left: 0; } /* 모바일(v46): 6+3+44/2=31px 중심 - 31 = 0px */
   .cam-warn-sign { width: 62px; }
   .cam-warn-circle { width: 62px; height: 62px; border-width: 6px; }
@@ -782,13 +793,6 @@ body.sb-collapsed .sidebar { display: none; }
   .cam-warn-plate { margin-top: -10px; min-width: 58px; }
   .cam-warn-dist { font-size: 14px; padding: 2px 7px; border-radius: 7px; }
   .cam-warn-side { left: calc(100% + 5px); width: 74px; padding: 5px 8px 6px; border-radius: 10px; }
-  .sz-warn { width: 58px; }
-  .sz-tri { width: 58px; }
-  .sz-tri svg { width: 58px; height: 53px; }
-  .sz-plate { margin-top: -10px; min-width: 54px; padding: 2px 6px; border-radius: 7px; }
-  .sz-dist { font-size: 14px; }
-  .sz-phase { font-size: 9px; }
-  .cam-warn.section + .sz-warn { margin-left: 80px; }
   .cw-lbl { font-size: 9px; }
   .cw-num { font-size: 18px; }
   .cw-div { margin: 2px 0; }
