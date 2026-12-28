@@ -66,6 +66,7 @@
     route: null, progress: 0, navActive: false, destination: null,
     voiceOn: true, camShow: true,
     audioCtx: null, audioUnlocked: false, audioEl: null, curClip: null,
+    activeNodes: [], etaBufs: new Map(), etaPlan: null,
     lastAudioErr: '', autoBlockToastShown: false, autoBlockBound: false, ttsBroken: false,
     voice: { prio: 0, until: 0, speaking: false, lastOver: 0, curName: '', seq: 0, startGuardUntil: 0, lastSpokenAt: 0 },
     parkSeq: 0, parkItems: [],
@@ -908,28 +909,72 @@
     }
   }
 
+  // v36: AudioContext 지연 생성(언락·ETA WebAudio 예약 재생이 같은 컨텍스트를 공유)
+  function ensureAudioCtx() {
+    if (S.audioCtx) return S.audioCtx;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) S.audioCtx = new AC();
+    } catch (e) { recordAudioErr(e); }
+    return S.audioCtx;
+  }
+
   // v35: 오디오 언락은 AudioContext 무음 1샘플 버퍼 1회 재생만 — MP3 파일 play() 는 절대 호출하지 않는다!
   function unlockAudio() {
     if (S.audioUnlocked) return;
     S.audioUnlocked = true;
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC && !S.audioCtx) S.audioCtx = new AC();
-      if (!S.audioCtx) return;
-      if (S.audioCtx.state === 'suspended') { const r = S.audioCtx.resume(); if (r && r.catch) r.catch(() => { }); }
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+      if (ctx.state === 'suspended') { const r = ctx.resume(); if (r && r.catch) r.catch(() => { }); }
       try {
-        const buf = S.audioCtx.createBuffer(1, 1, 22050);
-        const src = S.audioCtx.createBufferSource();
+        const buf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
         src.buffer = buf;
-        src.connect(S.audioCtx.destination);
+        src.connect(ctx.destination);
         src.start(0);
       } catch (e2) { /* noop */ }
     } catch (e) { recordAudioErr(e); }
   }
 
-  // 지금 소리가 재생 중인지 (MP3 또는 speechSynthesis)
+  // v36: 진행 중인 WebAudio 예약 노드(ETA 조각 등)를 즉시 정지 — 새 안내가 끼어들 때 겹침 0 보장
+  function stopActiveNodes() {
+    const ns = S.activeNodes;
+    if (!ns || !ns.length) return;
+    S.activeNodes = [];
+    for (let i = 0; i < ns.length; i++) {
+      const n = ns[i];
+      try { n.onended = null; } catch (e) { /* noop */ }
+      try { n.stop(); } catch (e) { /* noop */ }
+      try { if (n.disconnect) n.disconnect(); } catch (e) { /* noop */ }
+    }
+  }
+
+  // v36: ETA 조각 MP3 를 fetch → decodeAudioData 로 디코딩(재사용 캐시 최대 24개)
+  function loadEtaBuffer(ctx, name) {
+    if (S.etaBufs.has(name)) return Promise.resolve(S.etaBufs.get(name));
+    return fetch(clipUrl(name), { cache: 'force-cache' }).then((r) => {
+      if (!r || !r.ok) throw new Error('ETA fetch HTTP ' + (r && r.status));
+      return r.arrayBuffer();
+    }).then((ab) => new Promise((res, rej) => {
+      let done = false;
+      const ok = (b) => { if (done) return; done = true; if (b && b.duration > 0) res(b); else rej(new Error('ETA decode empty ' + name)); };
+      const fail = (e) => { if (done) return; done = true; rej(e || new Error('ETA decode failed ' + name)); };
+      try {
+        const p = ctx.decodeAudioData(ab, ok, fail);
+        if (p && typeof p.then === 'function') p.then(ok, fail);
+      } catch (e) { fail(e); }
+    })).then((buf) => {
+      S.etaBufs.set(name, buf);
+      while (S.etaBufs.size > 24) { const k = S.etaBufs.keys().next().value; S.etaBufs.delete(k); }
+      return buf;
+    });
+  }
+
+  // 지금 소리가 재생 중인지 (MP3 · WebAudio 예약 재생 · speechSynthesis)
   function voiceBusy() {
     const v = S.voice, now = performance.now();
+    if (S.activeNodes && S.activeNodes.length) return true;
     if (S.curClip) {
       try { if (!S.curClip.paused && !S.curClip.ended) return true; } catch (e) { /* noop */ }
     }
@@ -938,10 +983,11 @@
     return false;
   }
 
-  // 이전 안내(MP3·speechSynthesis)를 모두 멈춰 겹침 방지
+  // 이전 안내(MP3·WebAudio 예약 재생·speechSynthesis)를 모두 멈춰 겹침 방지
   function stopVoice() {
     S.voice.seq++;
     S.voice.prio = 0; S.voice.until = 0; S.voice.speaking = false; S.voice.curName = ''; S.voice.startGuardUntil = 0;
+    stopActiveNodes();
     try {
       const a = S.audioEl;
       if (a) { a.onended = null; a.onerror = null; a.onplaying = null; a.onpause = null; a.pause(); a.currentTime = 0; }
@@ -969,6 +1015,8 @@
       // (o.internal: ETA 조각 체인이 자기 자신을 이어 재생할 때만 사용 · o.seq: 체인 seq 유지)
       if (!o.force && !o.internal && voiceBusy() && v.prio && v.prio <= prio) return false;
       const my = (o.seq != null) ? o.seq : (++v.seq);
+      // v36: WebAudio 예약 노드(ETA 등)가 남아 있으면 즉시 정지 — 겹침 0
+      stopActiveNodes();
       // 단일 공용 엘리먼트: 이전 재생을 반드시 멈추고 리스너 제거 후 새 클립 재생 → 두 MP3가 동시에 재생될 수 없다
       try {
         a.onended = null; a.onerror = null; a.onplaying = null; a.onpause = null;
@@ -1031,6 +1079,7 @@
     try {
       v.seq++;
       const my = v.seq;
+      stopActiveNodes();
       if (S.curClip) { try { S.curClip.onended = null; S.curClip.pause(); S.curClip.currentTime = 0; } catch (e) { /* noop */ } S.curClip = null; }
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
@@ -1075,9 +1124,14 @@
     }
   }
 
-  // 출발 안내(v35): "목적지까지 N분 소요됩니다." — 100% 내장 MP3 조각 조합 (speechSynthesis·start.mp3 미사용)
-  // ./audio/eta/prefix.mp3 → m_N(또는 h_H[+m_M]) → suffix.mp3 를 단일 Audio 엘리먼트로 onended 체인 순차 재생.
+  // 출발 안내(v36): "목적지까지 N분 소요됩니다." — 100% 내장 MP3 조각 조합 (speechSynthesis·start.mp3 미사용)
+  // ./audio/eta/prefix.mp3 → m_N(또는 h_H[+m_M]) → suffix.mp3
+  // v36: 조각들을 fetch → AudioContext.decodeAudioData 로 전부 미리 디코딩한 뒤 WebAudio 시간축에 연속 예약한다
+  //      (t = currentTime + 0.02 · 다음 조각 start = 이전 start + duration - 0.03). HTMLAudioElement 의 src 교체·재초기화로
+  //      조각 사이 0.5~1.5초 텀이 생기던 문제를 없앤다. v35 단일 Audio 엘리먼트 onended 체인은 폴백으로만 유지.
   // 이 멘트는 끝까지 재생(P1 단속·과속 경고만 끊을 수 있음). 재생 중 겹치는 첫 회전 안내는 생략(startGuardUntil).
+  const ETA_LEAD_S = 0.02;       // 첫 조각 재생 시작 여유(초)
+  const ETA_JOIN_OVERLAP_S = 0.03; // 조각 끝 30ms(뒤 무음 35ms 여유)와 다음 조각 앞 15ms 여유를 겹침 → 말소리 사이 실제 간격 약 0.02초
   function etaClipParts(minutes) {
     const m = Math.max(1, Math.round(minutes));
     const parts = ['eta/prefix'];
@@ -1104,17 +1158,25 @@
     v.prio = 3;
     v.until = now + 8000;
     v.startGuardUntil = now + 6000;
+    // 남아 있는 이전 예약 노드·단일 Audio 재생 정리(겹침 0)
+    stopActiveNodes();
+    try {
+      const a = S.audioEl;
+      if (a) { a.onended = null; a.onerror = null; a.onplaying = null; a.onpause = null; a.pause(); a.currentTime = 0; }
+      S.curClip = null;
+    } catch (e) { /* noop */ }
     const finish = () => {
       if (v.seq !== my) return;
       v.startGuardUntil = 0; v.prio = 0; v.until = 0; v.curName = '';
     };
-    // 조각들을 미리 HTTP 캐시에 받아 두어 조각 사이 로딩 공백을 줄인다 (재생 아님 · fetch 만 · 단일 Audio 엘리먼트 유지)
+    // 조각들을 미리 HTTP 캐시에 받아 둔다 (v35 유지 · WebAudio fetch 도 같은 캐시를 쓴다)
     try {
       for (let i = 0; i < parts.length; i++) {
         const u = clipUrl(parts[i]);
         if (typeof fetch === 'function') fetch(u, { cache: 'force-cache' }).catch(() => { });
       }
     } catch (e) { /* noop */ }
+    // v35 폴백: 단일 공용 Audio 엘리먼트 onended 순차 체인 (WebAudio 사용 불가·언락 전·디코딩 실패 시에만)
     const step = (i) => {
       if (v.seq !== my) return; // 다른 안내(P1 등)나 정지로 중단됨
       if (i >= parts.length) { finish(); return; }
@@ -1137,7 +1199,60 @@
       });
       if (!ok) finish();
     };
-    step(0);
+    // v36 WebAudio: 조각을 모두 디코딩한 뒤 샘플 단위로 연속 예약 재생(무간격)
+    const web = () => {
+      if (v.seq !== my) return;
+      const ctx = ensureAudioCtx();
+      if (!S.audioUnlocked || !ctx || typeof ctx.decodeAudioData !== 'function' || typeof ctx.createBufferSource !== 'function' || typeof fetch !== 'function') { step(0); return; }
+      // 컨텍스트가 suspended 면 resume 대기(최대 300ms) — 자동재생 차단이면 v35 폴백으로 넘겨 토스트 안내
+      const running = ctx.state === 'running' ? Promise.resolve(true) : new Promise((res) => {
+        let done = false;
+        const fin = (ok) => { if (!done) { done = true; res(ok); } };
+        try {
+          const r = ctx.resume && ctx.resume();
+          if (r && typeof r.then === 'function') r.then(() => fin(ctx.state === 'running'), () => fin(false));
+        } catch (e) { /* noop */ }
+        setTimeout(() => fin(ctx.state === 'running'), 300);
+      });
+      const bufsP = Promise.all(parts.map((p) => loadEtaBuffer(ctx, p)));
+      Promise.all([running, bufsP]).then((rs) => {
+        const ok = rs[0], bufs = rs[1];
+        if (v.seq !== my) return; // 디코딩 중 다른 안내·정지로 중단됨
+        if (!ok) { step(0); return; }
+        let t = ctx.currentTime + ETA_LEAD_S;
+        const nodes = [], plan = [];
+        let lastEnd = t;
+        for (let i = 0; i < bufs.length; i++) {
+          const b = bufs[i];
+          const src = ctx.createBufferSource();
+          src.buffer = b;
+          src.connect(ctx.destination);
+          plan.push({ name: parts[i], start: t, dur: b.duration });
+          src.start(t);
+          nodes.push(src);
+          lastEnd = t + b.duration;
+          if (i < bufs.length - 1) t += b.duration - ETA_JOIN_OVERLAP_S;
+        }
+        S.activeNodes = nodes;
+        S.etaPlan = plan;
+        const pnow = performance.now();
+        const totalMs = Math.max(300, (lastEnd - ctx.currentTime) * 1000);
+        v.until = pnow + totalMs + 600;
+        v.startGuardUntil = Math.max(v.startGuardUntil, pnow + totalMs + 900);
+        v.lastSpokenAt = pnow;
+        const lastNode = nodes[nodes.length - 1];
+        if (lastNode) lastNode.onended = () => {
+          if (S.activeNodes === nodes) S.activeNodes = [];
+          finish();
+        };
+      }).catch((e) => {
+        if (v.seq !== my) return;
+        stopActiveNodes();
+        recordAudioErr(e);
+        step(0); // WebAudio 디코딩 실패 시에만 v35 단일 Audio 순차 체인 폴백
+      });
+    };
+    web();
     return true;
   }
 

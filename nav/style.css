@@ -68,11 +68,13 @@ body.sb-collapsed .sidebar { display: none; }
 .sb-btn.off { color: #93a0b3; }
 .sb-btn.off .ic { color: #8b98ac; }
 .sb-stop { color: #ff6b5e; }
+/* v36: 펼치기 버튼을 왼쪽 세로 중앙으로 이동 — 맨 위 턴 카드(#turnCard)와 겹침 0 */
 .sb-expand {
-  position: fixed; left: 6px; top: 0; z-index: 525; width: 42px; height: 46px; border-radius: 12px;
+  position: fixed; left: 6px; top: 50%; transform: translateY(-50%); z-index: 525; width: 42px; height: 46px; border-radius: 12px;
   border: none; background: var(--blue); color: #fff; display: flex; align-items: center; justify-content: center;
   box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
 }
+.sb-expand:active { transform: translateY(-50%) scale(.96); }
 .sb-expand .ic { width: 20px; height: 20px; stroke-width: 2.4; }
 .sb-btn.active { color: #ffd257; background: rgba(255, 210, 87, .12); }
 .sb-btn.active .ic { color: #ffd257; filter: drop-shadow(0 0 6px rgba(255, 196, 60, .55)); }
