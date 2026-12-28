@@ -60,6 +60,9 @@
     camIndex: null, tiles: new Map(), tilePromises: new Map(), loadedCamCount: 0, mapShown: 0,
     pos: { lat: HOME.lat, lng: HOME.lng, heading: 0, speed: null, source: 'fallback' },
     follow: true,
+    mapWrap: null, frame: null, mapRot: 0,
+    rot: { raf: 0, active: false, from: 0, to: 0, t0: 0, dur: 0 },
+    dragJustEnded: 0,
     route: null, progress: 0, navActive: false, destination: null,
     voiceOn: true, camShow: true,
     audioCtx: null, audioUnlocked: false,
@@ -239,6 +242,166 @@
     };
   }
 
+  /* ---------------- Heading-Up 지도 회전 ----------------
+     네이버 지도 JS API v3에는 지도 회전이 없으므로 #mapWrap을 화면 전체 대각선보다 크게 배치하고
+     내 차 위치 화면 좌표(가로 50% · 세로 67.5%)를 회전 피벗으로 CSS rotate(-heading)을 건다.
+     지도 중심이 곧 피벗(래퍼 중심)이므로 추종 중에는 “지도 중심 = 내 차 위치”만 유지하면,
+     어떤 각도로 돌려도 내 차는 항상 (50%, 67.5%)에 있고 화살표(pos-rot heading)는 화면 12시(↑)를 본다. */
+  const CAR_PIVOT = { x: 0.5, y: 0.675 };
+  function normDeg(d) { d = ((d % 360) + 360) % 360; return d > 180 ? d - 360 : d; }
+  function shortestDelta(from, to) { return ((((to - from) % 360) + 540) % 360) - 180; }
+
+  function layoutMapFrame() {
+    const W = window.innerWidth, H = window.innerHeight;
+    const px = W * CAR_PIVOT.x, py = H * CAR_PIVOT.y;
+    let maxD = 0;
+    const corners = [[0, 0], [W, 0], [0, H], [W, H]];
+    for (let i = 0; i < corners.length; i++) {
+      const d = Math.sqrt(Math.pow(corners[i][0] - px, 2) + Math.pow(corners[i][1] - py, 2));
+      if (d > maxD) maxD = d;
+    }
+    // 피벗에서 가장 먼 모서리까지의 거리 × 2 + 여유 → 어떤 각도로 회전해도 모서리에 빈 곳이 1px도 안 생긴다
+    const M = Math.ceil(maxD * 2 + 48);
+    S.frame = { W: W, H: H, px: px, py: py, M: M };
+    const w = $('mapWrap');
+    if (w) {
+      S.mapWrap = w;
+      w.style.left = (px - M / 2) + 'px';
+      w.style.top = (py - M / 2) + 'px';
+      w.style.width = M + 'px';
+      w.style.height = M + 'px';
+      applyMapRot(S.mapRot);
+    }
+  }
+
+  function applyMapRot(deg) {
+    S.mapRot = normDeg(deg);
+    const w = S.mapWrap || $('mapWrap');
+    if (w) {
+      if (S.mapRot) {
+        w.style.transform = 'rotate(' + S.mapRot.toFixed(3) + 'deg)';
+        w.style.setProperty('--map-rot-inv', normDeg(-S.mapRot).toFixed(3) + 'deg');
+      } else {
+        w.style.transform = 'none';
+        w.style.setProperty('--map-rot-inv', '0deg');
+      }
+    }
+  }
+
+  function rotStop() {
+    if (S.rot.raf) { try { cancelAnimationFrame(S.rot.raf); } catch (e) { /* noop */ } }
+    S.rot.raf = 0; S.rot.active = false;
+  }
+  function rotStep() {
+    const r = S.rot;
+    r.raf = 0;
+    if (!r.active) return;
+    const k = clamp((performance.now() - r.t0) / r.dur, 0, 1);
+    const e = 1 - Math.pow(1 - k, 3);
+    applyMapRot(r.from + (r.to - r.from) * e);
+    if (k < 1) r.raf = requestAnimationFrame(rotStep);
+    else { r.active = false; applyMapRot(r.to); }
+  }
+  // 지도 회전각을 target(도)으로 부드럽게 이동 (가까운 쪽으로 최단 회전)
+  function rotateMapTo(target, instant) {
+    target = normDeg(target);
+    const r = S.rot;
+    if (instant) { rotStop(); applyMapRot(target); return; }
+    const from = S.mapRot;
+    const delta = shortestDelta(from, target);
+    if (Math.abs(delta) < 0.05) { rotStop(); applyMapRot(target); return; }
+    r.from = from; r.to = from + delta; r.t0 = performance.now();
+    r.dur = clamp(140 + Math.abs(delta) * 1.6, 180, 560);
+    if (!r.active) { r.active = true; r.raf = requestAnimationFrame(rotStep); }
+  }
+  function headingUpOn() { return !!(S.route && S.navActive && S.follow && S.map && !S.mapFailed); }
+  function headingUpTarget(hdg) {
+    const h = (hdg == null || isNaN(hdg)) ? (S.pos.heading || 0) : hdg;
+    return headingUpOn() ? normDeg(-h) : 0;
+  }
+
+  // 지도 중심은 항상 피벗(화면 50% · 67.5%)에 나타난다 → (lat,lng)을 화면의 원하는 지점 (qx,qy)에 두도록 중심을 계산해 이동
+  function mapSetViewAt(lat, lng, zoom, qx, qy) {
+    if (!S.map || S.mapFailed) return;
+    const z = clamp(Math.round(zoom == null ? S.map.getZoom() : zoom), 6, 20);
+    const W = window.innerWidth, H = window.innerHeight;
+    const w = llToWorld(lat, lng, z);
+    const c = worldToLl(w.x + (W * CAR_PIVOT.x - qx), w.y + (H * CAR_PIVOT.y - qy), z);
+    mapSetView(c.lat, c.lng, z);
+  }
+  // 안내 밖에서도 이전처럼 내 위치를 화면 한가운데에 둔다
+  function mapSetViewFocus(lat, lng, zoom) { mapSetViewAt(lat, lng, zoom, window.innerWidth / 2, window.innerHeight / 2); }
+
+  // 회전(Heading-Up) 상태의 드래그·휠 줌 보정.
+  // 네이버 지도는 컨테이너 회전을 모르므로: ① 회전 중 드래그하면 포인터 이동 방향이 회전각만큼 틀어진다 →
+  // 화면 이동 벡터를 지도 로컬 축으로 되돌려 중심을 직접 옮기고, 손을 떼면 0°(정북)로 부드럽게 복귀.
+  // ② 회전 중 휠 줌은 내 차(지도 중심) 기준 확대·축소.
+  function bindHeadingUpInteractions() {
+    const wrap = $('mapWrap');
+    if (!wrap) return;
+    let drag = null;
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button != null && e.button !== 0 && e.pointerType === 'mouse') return;
+      if (!wrap.contains(e.target)) return;
+      if (Math.abs(S.mapRot) < 0.01 && !S.rot.active) return; // 정북(0°)일 때는 네이버 기본 드래그 그대로
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, active: false };
+    }, true);
+    document.addEventListener('pointermove', (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.active) {
+        if (Math.hypot(dx, dy) < 6) return;
+        drag.active = true;
+        S.follow = false;
+        followStopAnim();
+        rotStop();
+        drag.rot = S.mapRot * Math.PI / 180; // 이번 드래그 동안 회전각 고정
+        drag.zoom = clamp(Math.round(S.map.getZoom()), 6, 20);
+        const c0 = S.map.getCenter();
+        drag.cw = llToWorld(c0.lat(), c0.lng(), drag.zoom);
+        updateRecenter();
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      // 화면에서 dx,dy만큼 끌면 지도 내용이 그 방향으로 따라와야 한다 → 중심은 반대로, 회전을 반영한 지도 로컬 축으로 이동
+      const th = -drag.rot, cs = Math.cos(th), sn = Math.sin(th);
+      const lx = dx * cs - dy * sn, ly = dx * sn + dy * cs;
+      const c = worldToLl(drag.cw.x - lx, drag.cw.y - ly, drag.zoom);
+      mapSetView(c.lat, c.lng, drag.zoom);
+    }, true);
+    const endDrag = (e) => {
+      if (!drag || (e && e.pointerId !== undefined && e.pointerId !== drag.id)) return;
+      if (drag.active) {
+        S.dragJustEnded = performance.now();
+        rotateMapTo(0); // 정북(0°) 모드로 자연스럽게 복귀
+      }
+      drag = null;
+    };
+    document.addEventListener('pointerup', endDrag, true);
+    document.addEventListener('pointercancel', endDrag, true);
+    // 회전 중 드래그 moves가 네이버 지도 드래그로도 새지 않게 마우스 호환 이벤트도 막는다
+    document.addEventListener('mousemove', (e) => {
+      if (drag && drag.active) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    // 드래그 직후 따라오는 클릭(카메라 팝업 등) 억제
+    document.addEventListener('click', (e) => {
+      if (performance.now() - S.dragJustEnded < 350) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
+    wrap.addEventListener('wheel', (e) => {
+      if (Math.abs(S.mapRot) < 0.01 && !S.rot.active) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!S.map || S.mapFailed) return;
+      const cur = S.map.getZoom();
+      const nz = clamp(cur + (e.deltaY < 0 ? 1 : -1), 6, 20);
+      if (nz === cur) return;
+      S.userZoom = nz;
+      if (S.route && S.navActive && S.follow) applyFollowView(S.pos.lat, S.pos.lng, nz);
+      else S.map.setZoom(nz, false);
+      if (followAnim.active) followAnim.zoom = nz;
+    }, { passive: false, capture: true });
+  }
+
   function initMap() {
     if (window.__navMapError) { showMapError(window.__navMapError); return; }
     if (!window.naver || !naver.maps || typeof naver.maps.Map !== 'function') {
@@ -246,6 +409,7 @@
       return;
     }
     try {
+      layoutMapFrame(); // 지도 생성 전에 래퍼를 화면 대각선보다 큰 정사각형(피벗 50%·67.5%)으로 배치
       const mapOpts = {
         center: new naver.maps.LatLng(HOME.lat, HOME.lng),
         zoom: 15,
@@ -283,11 +447,14 @@
         clickable: false, zIndex: 900
       });
     } catch (e) { console.warn('pos marker init failed', e); }
+    mapSetViewFocus(HOME.lat, HOME.lng, 15); // 시작할 땐 우리집을 화면 한가운데에
+    bindHeadingUpInteractions();
 
-    // 사용자가 지도를 직접 드래그할 때만 추종을 잠깐 해제 (◎ 내 위치 누르면 즉시 복귀)
+    // 사용자가 지도를 직접 드래그할 때만 추종을 잠시 해제 (◎ 내 위치 누르면 즉시 복귀)
     naver.maps.Event.addListener(S.map, 'dragstart', () => {
       S.follow = false;
       followStopAnim();
+      rotateMapTo(0); // 정북(0°) 모드로 부드럽게 복귀
       updatePosMarker(S.pos.lat, S.pos.lng, S.pos.heading);
       updateRecenter();
     });
@@ -355,19 +522,12 @@
     return S.userZoom != null ? clamp(S.userZoom, 6, 20) : base;
   }
 
-  // 내 차를 화면 가로 정확히 50% · 세로 67.5%(아래 1/3) 지점에 고정하고 지도만 이동시킨다.
-  // (헤딩에 따른 좌우 보정 없음 → 마커가 좌우로 흔들리지 않음)
+  // 내 차를 화면 가로 정확히 50% · 세로 67.5%(아래 1/3) 지점에 고정하고 지도만 이동·회전시킨다.
+  // Heading-Up: 래퍼 회전 피벗이 바로 그 지점이고 지도 중심 = 내 차이므로, 지도 중심을 내 차에 두기만 하면 된다.
   function applyFollowView(lat, lng, zoom) {
     if (!S.map || S.mapFailed) return;
-    let H = window.innerHeight;
-    try {
-      const size = S.map.getSize ? S.map.getSize() : null;
-      if (size && size.height) H = size.height;
-    } catch (e) { /* noop */ }
     const z = clamp(Math.round(zoom), 6, 20);
-    const car = llToWorld(lat, lng, z);
-    const center = worldToLl(car.x, car.y - H * 0.175, z); // 차 = 화면 (50%, 67.5%)
-    mapSetView(center.lat, center.lng, z);
+    mapSetView(lat, lng, z); // 지도 중심이 피벗(50%, 67.5%)에 나타난다 → 내 차가 그 자리에 고정
   }
 
   // 부드러운 추종: GPS/시뮬 위치가 갱신되면 그 사이를 짧게 보간해
@@ -401,6 +561,7 @@
       fa.raf = 0; fa.active = false; fa.cur = null;
       updatePosMarker(lat, lng, hdg);
       applyFollowView(lat, lng, zoom);
+      rotateMapTo(headingUpTarget(hdg)); // Heading-Up: 지도만 -heading 회전해도 화살표는 화면 12시(↑)
       fa.last = { lat: lat, lng: lng }; fa.lastH = hdg;
       return;
     }
@@ -430,6 +591,8 @@
     fa.cur = { lat: la, lng: ln }; fa.curH = hd;
     updatePosMarker(la, ln, hd);
     applyFollowView(la, ln, fa.zoom);
+    // Heading-Up: 보간된 헤딩에 맞춰 지도를 즉시 -hd 만큼 돌린다 (화살표는 map-local 로 hd → 화면 0°=↑)
+    if (S.follow && S.route && S.navActive) { rotStop(); applyMapRot(-hd); }
     if (k < 1) {
       fa.raf = requestAnimationFrame(followAnimStep);
     } else {
@@ -1112,18 +1275,17 @@
     const items = S.arrowItems, nodes = S.arrowNodes;
     if (!items.length) return;
     const c = S.map.getCenter();
-    const size = S.map.getSize ? S.map.getSize() : null;
-    const W = size && size.width ? size.width : window.innerWidth;
-    const H = size && size.height ? size.height : window.innerHeight;
+    const frame = S.frame || { W: window.innerWidth, H: window.innerHeight, px: window.innerWidth / 2, py: window.innerHeight * CAR_PIVOT.y, M: 0 };
+    const W = frame.W, H = frame.H, M = frame.M;
     // 네이버 지도는 이동·확대 시 overlayLayer 판 전체를 left/top/transform으로 옮긴다 → 판의 현재 원점만큼 보정
+    // (지도가 CSS rotate된 상태라 getBoundingClientRect는 회전 AABB가 섞인다 → 레이아웃 값 offsetLeft/offsetTop을 사용)
     const mapEl = $('map');
     const pane = ov._el.parentElement;
     let ox = 0, oy = 0;
-    if (mapEl && pane && pane.getBoundingClientRect && mapEl.getBoundingClientRect) {
-      const pr = pane.getBoundingClientRect(), mr = mapEl.getBoundingClientRect();
-      ox = pr.left - mr.left; oy = pr.top - mr.top;
-    }
+    for (let e = pane; e && e !== mapEl; e = e.offsetParent) { ox += e.offsetLeft || 0; oy += e.offsetTop || 0; }
     const cw = llToWorld(c.lat(), c.lng(), z);
+    // 회전형 지도(#mapWrap rotate): 지도 로컬 중심 기준 (dx,dy) → 회전해 화면(뷰포트) 좌표로 보이는지 판정
+    const rot = S.mapRot * Math.PI / 180, cs = Math.cos(rot), sn = Math.sin(rot);
     for (let i = 0; i < items.length; i++) {
       const it = items[i], el = nodes[i];
       if (!el) continue;
@@ -1131,10 +1293,11 @@
       let x = 0, y = 0;
       if (vis) {
         const w = llToWorld(it.lat, it.lng, z);
-        const vx = w.x - cw.x + W / 2, vy = w.y - cw.y + H / 2; // 화면(뷰포트) 기준 픽셀
-        vis = vx > -16 && vx < W + 16 && vy > -16 && vy < H + 16;
-        x = Math.round((vx - ox) * 10) / 10;
-        y = Math.round((vy - oy) * 10) / 10;
+        const dx = w.x - cw.x, dy = w.y - cw.y; // 지도 중심 기준 로컬 픽셀
+        const sx = frame.px + dx * cs - dy * sn, sy = frame.py + dx * sn + dy * cs; // 화면(뷰포트) 기준
+        vis = sx > -16 && sx < W + 16 && sy > -16 && sy < H + 16;
+        x = Math.round((M / 2 + dx - ox) * 10) / 10; // overlayLayer 판 로컬 좌표 (회전과 무관하게 지도와 함께 돈다)
+        y = Math.round((M / 2 + dy - oy) * 10) / 10;
       }
       if (!vis) {
         if (el._vis !== false) { el.style.display = 'none'; el._vis = false; }
@@ -1184,9 +1347,10 @@
     z = clamp(z, 6, 18);
     const k = Math.pow(2, z);
     const bcx = (sw.x + ne.x) / 2 * k, bcy = (sw.y + ne.y) / 2 * k;
-    // 여유 패딩 영역의 중심에 경로 중심이 오도록 지도 중심을 보정
-    const cx = bcx + (padR - padL) / 2;
-    const cy = bcy + (padB - padT) / 2;
+    // 경로 bbox 중심을 패딩 안 가용 영역의 한가운데에 둔다. (지도 중심은 화면 피벗 50%·67.5%에 나타나므로 그만큼 보정)
+    const qx = padL + availW / 2, qy = padT + availH / 2;
+    const cx = bcx + (W * CAR_PIVOT.x - qx);
+    const cy = bcy + (H * CAR_PIVOT.y - qy);
     const center = worldToLl(cx, cy, z);
     mapSetView(center.lat, center.lng, z);
   }
@@ -1821,7 +1985,7 @@
     b.classList.toggle('on', !!S.follow);
     const t = $('followTxt');
     if (t) t.textContent = S.follow ? '진행' : '북쪽';
-    b.title = S.follow ? '진행 방향 추종 중 · 누르면 재중심' : '북쪽 고정 · 누르면 진행 방향 추종으로';
+    b.title = S.follow ? '진행 방향 추종(Heading-Up) 중 · 누르면 재중심' : '정북(0°) 고정 · 누르면 진행 방향 추종으로';
   }
 
   function recenterNow() {
@@ -1833,8 +1997,10 @@
     updatePosMarker(S.pos.lat, S.pos.lng, S.pos.heading);
     if (S.route && S.navActive) {
       applyFollowView(S.pos.lat, S.pos.lng, drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed));
+      rotateMapTo(headingUpTarget(S.pos.heading)); // Heading-Up 각도로 부드럽게 복귀
     } else {
-      mapSetView(S.pos.lat, S.pos.lng, Math.max(S.map.getZoom(), 15));
+      rotateMapTo(0);
+      mapSetViewFocus(S.pos.lat, S.pos.lng, Math.max(S.map.getZoom(), 15));
     }
   }
 
@@ -1883,7 +2049,7 @@
         followSmoothTo(lat, lng, S.pos.heading, followZoomFor(speedKmh));
       }
     } else {
-      if (S.follow && S.map && !S.mapFailed) mapSetView(lat, lng, Math.max(S.map.getZoom(), 15));
+      if (S.follow && S.map && !S.mapFailed) mapSetViewFocus(lat, lng, Math.max(S.map.getZoom(), 15));
     }
   }
 
@@ -2256,6 +2422,7 @@
     if (!S.route && !S.navActive) { toast('진행 중인 안내가 없습니다'); return; }
     if (S.sim.on) stopSim(false);
     followStopAnim();
+    rotStop();
     S.navActive = false;
     S.destination = null;
     S.route = null;
@@ -2284,6 +2451,7 @@
     renderMapCameras();
     updateBottomBar();
     updateRecenter();
+    rotateMapTo(0); // 안내 종료 → 정북(0°)
     toast('안내를 종료했습니다');
   }
 
@@ -3082,7 +3250,16 @@
       if (($('favPanel') && $('favPanel').contains(t)) || ($('btnFavorites') && $('btnFavorites').contains(t))) return;
       closeFavPanel();
     });
-    window.addEventListener('resize', positionFavPanel);
+    window.addEventListener('resize', () => {
+      positionFavPanel();
+      if (!S.frame) return;
+      layoutMapFrame();
+      if (!S.map || S.mapFailed) return;
+      try { if (typeof S.map.refresh === 'function') S.map.refresh(); } catch (e) { /* noop */ }
+      if (S.route && S.navActive && S.follow) applyFollowView(S.pos.lat, S.pos.lng, followZoomFor(S.sim.on ? S.sim.speed : S.pos.speed));
+      else if (!S.route) mapSetViewFocus(S.pos.lat, S.pos.lng, Math.max(S.map.getZoom(), 15));
+      if (S.route) layoutRouteArrows(true);
+    });
     $('btnCollapse').addEventListener('click', () => setSidebarCollapsed(true));
     $('btnExpand').addEventListener('click', () => setSidebarCollapsed(false));
     $('btnReroute').addEventListener('click', () => {

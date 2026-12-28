@@ -8,11 +8,12 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=25">
+<link rel="stylesheet" href="style.css?v=26">
 </head>
 <body class="theme-light">
 
-<div id="map"></div>
+<!-- Heading-Up 회전용 래퍼: 지도보다 큰 정사각형을 화면 피벗(50%·67.5%)에 맞춰 배치하고 rotate(-heading) -->
+<div id="mapWrap"><div id="map"></div></div>
 <div id="mapError" class="map-error hidden" role="alert"></div>
 
 <!-- 왼쪽 세로 슬림 사이드바 -->
@@ -312,6 +313,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=25"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>
