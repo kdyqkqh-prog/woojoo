@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body class="theme-light">
 
@@ -30,9 +30,9 @@
       <svg viewBox="0 0 24 24" class="ic"><path d="M3 11 L12 4 L21 11"/><path d="M6 10 V20 H18 V10"/></svg>
       <span>우리집</span>
     </button>
-    <button id="btnFavWork" class="sb-btn" title="원타워로 바로 안내">
-      <svg viewBox="0 0 24 24" class="ic"><path d="M5 21 V5 L13 3 V21"/><path d="M13 9 H19 V21"/><path d="M8 8 H10 M8 13 H10 M8 17 H10 M16 13 H17 M16 17 H17"/></svg>
-      <span>원타워</span>
+    <button id="btnFavorites" class="sb-btn" title="즐겨찾기 펼치기/접기" aria-expanded="false" aria-controls="favPanel">
+      <svg viewBox="0 0 24 24" class="ic"><path d="M12 3.6 L14.6 8.9 L20.4 9.7 L16.2 13.8 L17.2 19.6 L12 16.8 L6.8 19.6 L7.8 13.8 L3.6 9.7 L9.4 8.9 Z"/></svg>
+      <span>즐겨찾기</span>
     </button>
     <button id="btnReroute" class="sb-btn" title="현재 위치에서 다시 계산">
       <svg viewBox="0 0 24 24" class="ic"><path d="M20 12 A8 8 0 1 1 16.5 5.5"/><path d="M17 2 V6 H13"/></svg>
@@ -65,6 +65,27 @@
 <button id="btnExpand" class="sb-expand hidden" title="메뉴 열기" aria-label="메뉴 열기">
   <svg viewBox="0 0 24 24" class="ic"><path d="M9 5 L16 12 L9 19"/></svg>
 </button>
+
+<!-- ⭐ 즐겨찾기 플로팅 패널 (기본 접힘, 사이드바 즐겨찾기 버튼으로 펼치기) -->
+<aside id="favPanel" class="fav-panel hidden" aria-label="즐겨찾기">
+  <div class="fp-head">
+    <div class="fp-title">⭐ 즐겨찾기</div>
+    <button id="favClose" class="fp-close" title="접기" aria-label="즐겨찾기 접기">✕</button>
+  </div>
+  <div id="favList" class="fp-list"></div>
+  <button id="favAdd" class="fp-add">＋ 즐겨찾기 추가</button>
+  <div id="favAddForm" class="fp-addform hidden">
+    <div class="fp-form-title">장소 검색</div>
+    <input id="favSearchInput" class="fp-input" type="search" placeholder="장소 검색 (예: 회사, 헬스장)" autocomplete="off" enterkeyhint="search">
+    <div id="favSearchResults" class="fp-results hidden"></div>
+    <div id="favPicked" class="fp-picked hidden"></div>
+    <div id="favNameRow" class="fp-namerow hidden">
+      <input id="favNameInput" class="fp-input" type="text" placeholder="짧은 이름 (예: 회사, 헬스장)" autocomplete="off" maxlength="24" enterkeyhint="done">
+      <button id="favSave" class="fp-save">저장</button>
+    </div>
+    <button id="favAddCancel" class="fp-cancel">취소</button>
+  </div>
+</aside>
 
 <!-- 좌상단 HUD: 다음 회전 카드 + 교차로 미니 다이어그램 + 차선 안내 + 단속카메라 배너(턴 카드 바로 아래, 같은 폭) -->
 <div id="hudLeft" class="hud-left">
@@ -148,7 +169,6 @@
   <div id="ssResults" class="ss-results hidden"></div>
   <div class="ss-quick">
     <button class="ss-chip" data-fav="home">🏠 우리집</button>
-    <button class="ss-chip" data-fav="work">🏢 원타워</button>
   </div>
 </div>
 
@@ -181,7 +201,6 @@
       </div>
       <div class="fav-row">
         <button class="fav-chip" data-fav="home">🏠 우리집</button>
-        <button class="fav-chip" data-fav="work">🏢 원타워</button>
       </div>
       <div id="searchHint" class="hint">검색하면 첫 번째 결과로 바로 경로를 안내합니다.</div>
       <div id="searchResults" class="results"></div>
@@ -274,6 +293,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=19"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

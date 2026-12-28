@@ -13,6 +13,31 @@
     home: { label: '우리집', icon: '🏠', name: '우리집 · 양산 물금 우미린', lat: 35.328777, lng: 129.016582 },
     work: { label: '원타워', icon: '🏢', name: '동래구 원타워', lat: 35.2073839, lng: 129.0741188 }
   };
+  /* ⭐ 즐겨찾기 저장소 (localStorage) — 초기 기본값: 원타워 1개 */
+  const FAV_STORE_KEY = 'nav_favorites_v1';
+  const DEFAULT_FAVS = [
+    { id: 'fav_work', name: '원타워', sub: '부산 동래구 중앙대로1335번길 63', lat: 35.2073839, lng: 129.0741188 }
+  ];
+  function copyDefaultFavs() { return DEFAULT_FAVS.map((f) => ({ id: f.id, name: f.name, sub: f.sub, lat: f.lat, lng: f.lng })); }
+  function loadFavs() {
+    try {
+      const raw = localStorage.getItem(FAV_STORE_KEY);
+      if (raw == null) return copyDefaultFavs();
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) return copyDefaultFavs();
+      return arr.filter((it) => it && it.name && isFinite(+it.lat) && isFinite(+it.lng)).map((it, i) => ({
+        id: String(it.id || ('fav_' + Date.now().toString(36) + '_' + i)),
+        name: String(it.name).slice(0, 24),
+        sub: String(it.sub || '').slice(0, 80),
+        lat: +it.lat, lng: +it.lng
+      }));
+    } catch (e) { return copyDefaultFavs(); }
+  }
+  function storeFavs() {
+    try { localStorage.setItem(FAV_STORE_KEY, JSON.stringify(FAV_LIST)); return true; }
+    catch (e) { toast('즐겨찾기를 저장하지 못했습니다'); return false; }
+  }
+  let FAV_LIST = loadFavs();
   const GRID = 0.2;
   const R_EARTH = 6371000;
   const NAV_BASE = location.origin + location.pathname.replace(/index\.html$/, '');
@@ -40,6 +65,7 @@
     audioCtx: null, audioUnlocked: false,
     sim: { on: false, s: 0, speed: 50, last: 0, timer: null },
     ss: { timer: null, seq: 0 },
+    favPick: null, favTimer: null, favSeq: 0,
     ann: { man: new Set(), cam: new Set(), over: new Set(), arrived: false },
     offRouteSince: 0, rerouting: false,
     geoDenied: false, lastGeo: null, moveTimer: null, zoomTimer: null,
@@ -1682,6 +1708,10 @@
   function shortDestName(d) {
     if (!d) return '';
     if (Math.abs(d.lat - FAVS.home.lat) < 0.0005 && Math.abs(d.lng - FAVS.home.lng) < 0.0005) return FAVS.home.label;
+    for (let i = 0; i < FAV_LIST.length; i++) {
+      const f = FAV_LIST[i];
+      if (Math.abs(d.lat - f.lat) < 0.0005 && Math.abs(d.lng - f.lng) < 0.0005) return f.name;
+    }
     if (Math.abs(d.lat - FAVS.work.lat) < 0.0005 && Math.abs(d.lng - FAVS.work.lng) < 0.0005) return FAVS.work.label;
     return d.name || '목적지';
   }
@@ -2123,6 +2153,7 @@
   const PANEL_TITLES = { search: '목적지 검색', shortcut: '아이폰 단축어 설정법', settings: '설정 · 시뮬레이션', info: '카메라 데이터 정보' };
 
   function openDrawer(panel) {
+    closeFavPanel();
     $('drawer').classList.remove('hidden');
     $('drawerMask').classList.remove('hidden');
     showPanel(panel || 'search');
@@ -2176,6 +2207,7 @@
   }
 
   function setSidebarCollapsed(on) {
+    if (on) closeFavPanel();
     S.sbCollapsed = !!on;
     document.body.classList.toggle('sb-collapsed', S.sbCollapsed);
     const ex = $('btnExpand');
@@ -2385,9 +2417,195 @@
     if (!f) return;
     unlockAudio();
     hideStartCard();
+    closeFavPanel();
     computeRoute({ name: f.name, lat: f.lat, lng: f.lng }, null, { followNow: true });
     closeDrawer();
   }
+
+  /* ---------------- ⭐ 즐겨찾기 패널 (사이드바 토글 · 순서이동 · 추가 · 삭제) ---------------- */
+  function renderFavs() {
+    const box = $('favList');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!FAV_LIST.length) {
+      box.innerHTML = '<div class="fp-empty">저장된 즐겨찾기가 없습니다.<br>아래 <b>＋ 즐겨찾기 추가</b>로 자주 가는 곳을 저장하세요.</div>';
+      return;
+    }
+    FAV_LIST.forEach((f, i) => {
+      const row = document.createElement('div');
+      row.className = 'fp-item';
+      const go = document.createElement('button');
+      go.type = 'button'; go.className = 'fp-go'; go.dataset.act = 'go'; go.dataset.idx = String(i);
+      go.title = f.name + '으로 바로 안내';
+      go.innerHTML = '<span class="fp-pin">📍</span><span class="fp-txt"><b>' + esc(f.name) + '</b>' +
+        (f.sub ? '<small>' + esc(f.sub) + '</small>' : '') + '</span>';
+      row.appendChild(go);
+      const ctl = document.createElement('div');
+      ctl.className = 'fp-ctl';
+      const mk = (act, txt, label, cls) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = cls || 'fp-mv'; b.dataset.act = act; b.dataset.idx = String(i);
+        b.textContent = txt; b.title = label; b.setAttribute('aria-label', f.name + ' ' + label);
+        return b;
+      };
+      const up = mk('up', '▲', '위로 이동');
+      const dn = mk('down', '▼', '아래로 이동');
+      const del = mk('del', '✕', '삭제', 'fp-del');
+      if (i === 0) up.disabled = true;
+      if (i === FAV_LIST.length - 1) dn.disabled = true;
+      ctl.appendChild(up); ctl.appendChild(dn); ctl.appendChild(del);
+      row.appendChild(ctl);
+      box.appendChild(row);
+    });
+  }
+
+  function onFavListClick(e) {
+    const b = (e.target && e.target.closest) ? e.target.closest('button[data-act]') : null;
+    if (!b || b.disabled) return;
+    const i = parseInt(b.dataset.idx, 10);
+    const f = FAV_LIST[i];
+    if (!f) return;
+    const act = b.dataset.act;
+    if (act === 'go') { startFavItem(f); return; }
+    if (act === 'up' && i > 0) {
+      FAV_LIST.splice(i - 1, 0, FAV_LIST.splice(i, 1)[0]);
+      storeFavs(); renderFavs();
+    } else if (act === 'down' && i < FAV_LIST.length - 1) {
+      FAV_LIST.splice(i + 1, 0, FAV_LIST.splice(i, 1)[0]);
+      storeFavs(); renderFavs();
+    } else if (act === 'del') {
+      FAV_LIST.splice(i, 1);
+      if (storeFavs()) toast('"' + f.name + '" 삭제했습니다');
+      renderFavs();
+    }
+    positionFavPanel();
+  }
+
+  function startFavItem(f) {
+    if (!f) return;
+    unlockAudio();
+    hideStartCard();
+    closeFavPanel();
+    computeRoute({ name: f.name, lat: f.lat, lng: f.lng }, null, { followNow: true });
+  }
+
+  function favIsOpen() { const p = $('favPanel'); return !!p && !p.classList.contains('hidden'); }
+
+  function positionFavPanel() {
+    const p = $('favPanel'), b = $('btnFavorites');
+    if (!p || p.classList.contains('hidden') || !b) return;
+    const r = b.getBoundingClientRect();
+    const vh = window.innerHeight || 600;
+    const ph = Math.min(p.scrollHeight || 0, vh - 16);
+    const top = Math.max(8, Math.min(r.top - 10, vh - ph - 8));
+    p.style.top = Math.round(top) + 'px';
+  }
+
+  function resetFavAddForm() {
+    S.favPick = null; S.favSeq++;
+    clearTimeout(S.favTimer);
+    const fm = $('favAddForm'), ab = $('favAdd');
+    const t = $('favSearchInput'), r = $('favSearchResults'), pk = $('favPicked'), nr = $('favNameRow'), ni = $('favNameInput');
+    if (fm) fm.classList.add('hidden');
+    if (ab) ab.classList.remove('hidden');
+    if (t) t.value = '';
+    if (r) { r.classList.add('hidden'); r.innerHTML = ''; }
+    if (pk) { pk.classList.add('hidden'); pk.innerHTML = ''; }
+    if (nr) nr.classList.add('hidden');
+    if (ni) ni.value = '';
+  }
+
+  function openFavAddForm() {
+    resetFavAddForm();
+    const fm = $('favAddForm'), ab = $('favAdd');
+    if (!fm) return;
+    if (ab) ab.classList.add('hidden');
+    fm.classList.remove('hidden');
+    positionFavPanel();
+    setTimeout(() => { try { $('favSearchInput').focus(); } catch (e) { /* noop */ } }, 60);
+  }
+
+  function favSearchRun(q) {
+    const box = $('favSearchResults');
+    if (!box) return;
+    q = (q || '').trim();
+    const seq = ++S.favSeq;
+    S.favPick = null;
+    $('favPicked').classList.add('hidden');
+    $('favNameRow').classList.add('hidden');
+    if (!q) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.classList.remove('hidden');
+    box.innerHTML = '<div class="fp-hint">검색 중…</div>';
+    positionFavPanel();
+    searchPlaces(q).then((list) => {
+      if (seq !== S.favSeq) return;
+      if (!list.length) {
+        box.innerHTML = '<div class="fp-hint">"' + esc(q) + '" 검색 결과가 없습니다. 다른 이름으로 찾아보세요.</div>';
+        positionFavPanel();
+        return;
+      }
+      box.innerHTML = '';
+      list.slice(0, 6).forEach((r) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'fp-result';
+        b.innerHTML = '<b>' + esc(r.name) + '</b><span>' + esc(r.sub || '') + '</span>';
+        b.addEventListener('click', () => favPickResult(r));
+        box.appendChild(b);
+      });
+      positionFavPanel();
+    });
+  }
+
+  function favPickResult(r) {
+    S.favPick = r;
+    S.favSeq++;
+    const res = $('favSearchResults'), pk = $('favPicked'), nr = $('favNameRow'), ni = $('favNameInput');
+    if (res) { res.classList.add('hidden'); res.innerHTML = ''; }
+    if (pk) {
+      pk.classList.remove('hidden');
+      pk.innerHTML = '선택한 장소: <b>' + esc(r.name) + '</b>' + (r.sub ? ' · ' + esc(r.sub) : '');
+    }
+    if (ni) ni.value = String(r.name || '').slice(0, 24);
+    if (nr) nr.classList.remove('hidden');
+    positionFavPanel();
+    setTimeout(() => { try { ni.focus(); ni.select(); } catch (e) { /* noop */ } }, 60);
+  }
+
+  function favSave() {
+    const pick = S.favPick;
+    if (!pick) { toast('먼저 장소를 검색해서 선택하세요'); return; }
+    const inp = $('favNameInput');
+    const name = (String((inp && inp.value) || '').trim() || String(pick.name || '').trim() || '즐겨찾기').slice(0, 24);
+    FAV_LIST.push({
+      id: 'fav_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name: name,
+      sub: String(pick.sub || '').slice(0, 80),
+      lat: pick.lat, lng: pick.lng
+    });
+    if (!storeFavs()) { FAV_LIST.pop(); return; }
+    resetFavAddForm();
+    renderFavs();
+    positionFavPanel();
+    toast('"' + name + '" 즐겨찾기에 추가했습니다');
+  }
+
+  function openFavPanel() {
+    const p = $('favPanel'), b = $('btnFavorites');
+    if (!p) return;
+    resetFavAddForm();
+    renderFavs();
+    p.classList.remove('hidden');
+    if (b) { b.classList.add('active'); b.setAttribute('aria-expanded', 'true'); }
+    positionFavPanel();
+  }
+  function closeFavPanel() {
+    const p = $('favPanel'), b = $('btnFavorites');
+    if (!p) return;
+    if (!p.classList.contains('hidden')) resetFavAddForm();
+    p.classList.add('hidden');
+    if (b) { b.classList.remove('active'); b.setAttribute('aria-expanded', 'false'); }
+  }
+  function toggleFavPanel() { if (favIsOpen()) closeFavPanel(); else openFavPanel(); }
 
   /* ---------------- 이벤트 연결 ---------------- */
   function bindUI() {
@@ -2397,7 +2615,29 @@
     $('btnSearch').addEventListener('click', () => openDrawer('search'));
     $('btnMore').addEventListener('click', () => openDrawer('settings'));
     $('btnFavHome').addEventListener('click', () => startFav('home'));
-    $('btnFavWork').addEventListener('click', () => startFav('work'));
+    $('btnFavorites').addEventListener('click', toggleFavPanel);
+    $('favClose').addEventListener('click', closeFavPanel);
+    $('favList').addEventListener('click', onFavListClick);
+    $('favAdd').addEventListener('click', openFavAddForm);
+    $('favAddCancel').addEventListener('click', () => { resetFavAddForm(); positionFavPanel(); });
+    $('favSave').addEventListener('click', favSave);
+    $('favSearchInput').addEventListener('input', () => {
+      clearTimeout(S.favTimer);
+      const v = $('favSearchInput').value;
+      if (!v.trim()) { S.favSeq++; $('favSearchResults').classList.add('hidden'); return; }
+      S.favTimer = setTimeout(() => favSearchRun(v), 180);
+    });
+    $('favSearchInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(S.favTimer); favSearchRun($('favSearchInput').value); }
+    });
+    $('favNameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); favSave(); } });
+    document.addEventListener('pointerdown', (e) => {
+      if (!favIsOpen()) return;
+      const t = e.target;
+      if (($('favPanel') && $('favPanel').contains(t)) || ($('btnFavorites') && $('btnFavorites').contains(t))) return;
+      closeFavPanel();
+    });
+    window.addEventListener('resize', positionFavPanel);
     $('btnCollapse').addEventListener('click', () => setSidebarCollapsed(true));
     $('btnExpand').addEventListener('click', () => setSidebarCollapsed(false));
     $('btnReroute').addEventListener('click', () => {
