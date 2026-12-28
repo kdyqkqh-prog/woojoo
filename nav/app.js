@@ -317,6 +317,19 @@
     // 3D 는 주행 추종(Heading-Up) 중에만 — 전체 보기(overview)·첫 검색 화면·정지 중·드래그로 정북 고정 시엔 2D 로 펴진다
     return !!(S.view3d && S.route && S.navActive && S.follow && !S.overview && S.map && !S.mapFailed);
   }
+  // v50: #mapWrap 컨테이너 크기가 바뀌면(2D↔3D · 창 크기 변경) 네이버 지도에도 새 크기를 알려준다
+  // (refresh() 만으로는 네이버 내부 getSize() 가 예전 크기 그대로여서 지도 중심·타일이 어긋난다)
+  function syncMapSizeToFrame() {
+    if (!S.map || S.mapFailed || !S.frame) return;
+    try {
+      if (typeof S.map.setSize === 'function' && window.naver && naver.maps && typeof naver.maps.Size === 'function') {
+        S.map.setSize(new naver.maps.Size(S.frame.M, S.frame.M));
+      } else if (typeof S.map.autoResize === 'function') {
+        S.map.autoResize();
+      }
+    } catch (e) { /* noop */ }
+    try { if (typeof S.map.refresh === 'function') S.map.refresh(); } catch (e) { /* noop */ }
+  }
   // 3D 원근 기울기 상태를 body.view3d 로 반영 (0.35s CSS transition). 바뀜이 있을 때만 레이아웃·마커를 갱신
   function applyMapTilt() {
     const on = tiltWanted();
@@ -324,9 +337,9 @@
     S.tiltApplied = on;
     document.body.classList.toggle('view3d', on);
     layoutMapFrame(); // 3D 는 원근으로 화면 네 모서리까지 덮을 만큼 지도 컨테이너를 크게
-    if (S.map && !S.mapFailed) {
-      try { if (typeof S.map.refresh === 'function') S.map.refresh(); } catch (e) { /* noop */ }
-    }
+    syncMapSizeToFrame();
+    // 크기가 바뀌면 지도 중심이 내 차에서 벗어나므로(네이버가 새 중심을 컨테이너 중앙으로 재배치) 추종 중이면 다시 내 차로
+    if (S.route && S.navActive && S.follow && !S.overview) applyFollowView(S.pos.lat, S.pos.lng, followZoomFor(S.sim.on ? S.sim.speed : S.pos.speed));
     updatePosMarker(S.pos.lat, S.pos.lng, S.pos.heading); // 내 차 스케일·세로 보정 갱신
     updateViewButtons();
     return true;
@@ -5508,7 +5521,7 @@
       if (!S.frame) return;
       layoutMapFrame();
       if (!S.map || S.mapFailed) return;
-      try { if (typeof S.map.refresh === 'function') S.map.refresh(); } catch (e) { /* noop */ }
+      syncMapSizeToFrame();
       if (S.route && S.navActive && S.follow) applyFollowView(S.pos.lat, S.pos.lng, followZoomFor(S.sim.on ? S.sim.speed : S.pos.speed));
       else if (!S.route) mapSetViewFocus(S.pos.lat, S.pos.lng, Math.max(S.map.getZoom(), 15));
       if (S.route) layoutRouteArrows(true);
