@@ -66,7 +66,7 @@
     route: null, progress: 0, navActive: false, destination: null,
     voiceOn: true, camShow: true,
     audioCtx: null, audioUnlocked: false, clipPool: null, curClip: null,
-    voice: { prio: 0, until: 0, speaking: false, lastOver: 0, curName: '', seq: 0 },
+    voice: { prio: 0, until: 0, speaking: false, lastOver: 0, curName: '', seq: 0, startGuardUntil: 0 },
     parkSeq: 0, parkItems: [],
     chargeSeq: 0, chargeItems: [],
     sim: { on: false, s: 0, speed: 50, last: 0, timer: null },
@@ -881,7 +881,7 @@
   // 이전 안내(MP3·speechSynthesis)를 모두 멈춰 겹침 방지
   function stopVoice() {
     S.voice.seq++;
-    S.voice.prio = 0; S.voice.until = 0; S.voice.speaking = false; S.voice.curName = '';
+    S.voice.prio = 0; S.voice.until = 0; S.voice.speaking = false; S.voice.curName = ''; S.voice.startGuardUntil = 0;
     try {
       if (S.curClip) { S.curClip.onended = null; S.curClip.pause(); S.curClip.currentTime = 0; S.curClip = null; }
     } catch (e) { /* noop */ }
@@ -953,11 +953,26 @@
       if (ko) u.voice = ko;
       v.prio = prio; v.speaking = true; v.curName = 'speech';
       v.until = now + Math.max(1800, String(text).length * 190);
-      const fin = () => { if (v.seq === my) { v.speaking = false; v.prio = 0; v.until = 0; v.curName = ''; } };
+      const fin = () => { if (v.seq === my) { v.speaking = false; v.prio = 0; v.until = 0; v.curName = ''; } if (typeof o.onend === 'function') { try { o.onend(); } catch (e) { /* noop */ } } };
       u.onend = fin; u.onerror = fin;
       speechSynthesis.speak(u);
       return true;
     } catch (e) { return false; }
+  }
+
+  // 출발 안내: "목적지까지 N분 소요됩니다." 짧게 1회 (긴 "경로 안내를 시작합니다…" 멘트 대체)
+  // 이 멘트는 끝까지 재생(P1 단속·과속 경고만 끊을 수 있음). 재생 중 겹치는 첫 회전 안내는 생략.
+  // 멘트가 끝나거나(onend) 예상 길이(+여유)가 지나면 startGuardUntil 해제.
+  function announceStartVoice(route) {
+    const v = S.voice;
+    const dur = route && route.duration;
+    if (!(dur > 0)) { v.startGuardUntil = 0; return false; }
+    const mins = Math.max(1, Math.round(dur / 60));
+    const text = '목적지까지 ' + mins + '분 소요됩니다.';
+    v.startGuardUntil = performance.now() + Math.max(2500, text.length * 190 + 800);
+    const ok = speak(text, { prio: 3, onend: () => { v.startGuardUntil = 0; } });
+    if (!ok) v.startGuardUntil = 0;
+    return ok;
   }
 
   function beep(count, freq, dur) {
@@ -1160,6 +1175,8 @@
         } catch (e) { /* noop */ }
       }
       fitRoute(route);
+      // 출발 멘트를 먼저 시작해 보호 가드를 세운 뒤 턴 카드·첫 회전 안내를 검사 (첫 회전 안내가 멘트를 끊지 않게)
+      if (!S.sim.on && !opts.noStartVoice) announceStartVoice(route);
       updateTurnCard();
       updateBottomBar();
       updateCameraHud(S.sim.on ? S.sim.speed : S.pos.speed);
@@ -1173,7 +1190,6 @@
       setStatus('경로 완료 · 경로 주변 카메라 불러오는 중…');
       loadRouteCameras(route);
       prefetchShops(route);
-      if (!S.sim.on) playClip('start');
       closeDrawer();
       closeParkPanel();
       closeChargePanel();
@@ -1947,9 +1963,12 @@
       if (d <= th && !S.ann.man.has(next.idx + ':' + th)) chosen = th;
     }
     if (chosen != null) {
+      // 단계 표시를 먼저 기록 — 아래에서 생략되더라도 끝난 뒤 뒤늦게 다시 나오지 않게
       for (let i = 0; i < ths.length; i++) {
         if (ths[i] >= chosen) S.ann.man.add(next.idx + ':' + ths[i]);
       }
+      // 출발 멘트("목적지까지 N분 소요됩니다.")가 재생 중이거나 끝나기 전에는 겹치는 회전 안내를 대기 없이 생략
+      if (performance.now() < S.voice.startGuardUntil) return;
       speakManeuver(next, desc, k, d, chosen);
     }
   }
@@ -2276,7 +2295,7 @@
     if (fromHomeWork) {
       unlockAudio();
       hideStartCard();
-      const p = computeRoute({ name: FAVS.work.name, lat: FAVS.work.lat, lng: FAVS.work.lng }, { lat: FAVS.home.lat, lng: FAVS.home.lng });
+      const p = computeRoute({ name: FAVS.work.name, lat: FAVS.work.lat, lng: FAVS.work.lng }, { lat: FAVS.home.lat, lng: FAVS.home.lng }, { noStartVoice: true });
       p.then((r) => { if (r) startSim(false); });
       return;
     }
@@ -2295,8 +2314,9 @@
     updateSimTexts();
     clearInterval(S.sim.timer);
     S.sim.timer = setInterval(simTick, 150);
+    // 출발 멘트·보호 가드를 먼저 세우고 첫 위치 반영(첫 회전 안내 검사)
+    announceStartVoice(S.route);
     applySimPos();
-    playClip('sim_start');
     closeDrawer();
   }
 
