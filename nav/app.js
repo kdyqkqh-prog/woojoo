@@ -65,7 +65,8 @@
     dragJustEnded: 0,
     route: null, progress: 0, navActive: false, destination: null,
     voiceOn: true, camShow: true,
-    audioCtx: null, audioUnlocked: false,
+    audioCtx: null, audioUnlocked: false, clipPool: null, curClip: null,
+    parkSeq: 0, parkItems: [],
     sim: { on: false, s: 0, speed: 50, last: 0, timer: null },
     ss: { timer: null, seq: 0 },
     favPick: null, favTimer: null, favSeq: 0,
@@ -804,27 +805,91 @@
     S.toastTimer = setTimeout(() => el.classList.add('hidden'), ms || 3200);
   }
 
-  /* ---------------- 오디오 · 음성 ---------------- */
+  /* ---------------- 오디오 · 음성 (ko-kr-assistant-3 내장 MP3 + speechSynthesis 보조) ---------------- */
+  // 내장 내비 안내 MP3 클립 (nav/audio/*.mp3 · 1번 목소리 ko-kr-assistant-3 밝은 여성)
+  const CLIP_NAMES = ['start', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'straight',
+    'cam_speed', 'cam_section', 'overspeed', 'arrive', 'sim_start'];
+
+  function preloadClips() {
+    try {
+      if (!S.clipPool) S.clipPool = {};
+      for (let i = 0; i < CLIP_NAMES.length; i++) {
+        const n = CLIP_NAMES[i];
+        if (S.clipPool[n]) continue;
+        const a = new Audio('./audio/' + n + '.mp3');
+        a.preload = 'auto';
+        try { a.load(); } catch (e) { /* noop */ }
+        S.clipPool[n] = a;
+      }
+    } catch (e) { /* noop */ }
+  }
+
   function unlockAudio() {
     if (S.audioUnlocked) return;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC && !S.audioCtx) S.audioCtx = new AC();
-      if (S.audioCtx && S.audioCtx.state === 'suspended') S.audioCtx.resume();
+      if (S.audioCtx && S.audioCtx.state === 'suspended') { const r = S.audioCtx.resume(); if (r && r.catch) r.catch(() => { }); }
       if ('speechSynthesis' in window) {
         const u = new SpeechSynthesisUtterance(' ');
         u.lang = 'ko-KR'; u.volume = 0;
         speechSynthesis.speak(u);
       }
+      // iOS Safari · 테슬라 자동재생 정책: 첫 사용자 탭에서 내장 MP3 클립 요소들을 무음으로 한 번 재생해 잠금을 풀어 둔다
+      preloadClips();
+      if (S.clipPool) {
+        for (let i = 0; i < CLIP_NAMES.length; i++) {
+          const a = S.clipPool[CLIP_NAMES[i]];
+          if (!a || a === S.curClip) continue;
+          try {
+            a.muted = true;
+            const p = a.play();
+            const reset = () => {
+              try { if (S.curClip !== a) { a.pause(); a.currentTime = 0; } } catch (e) { /* noop */ }
+              try { a.muted = false; } catch (e) { /* noop */ }
+            };
+            if (p && typeof p.then === 'function') p.then(reset).catch(() => { try { a.muted = false; } catch (e) { /* noop */ } });
+            else reset();
+          } catch (e) { try { a.muted = false; } catch (e2) { /* noop */ } }
+        }
+      }
       S.audioUnlocked = true;
     } catch (e) { /* noop */ }
   }
 
+  // 이전 안내(MP3·speechSynthesis)를 모두 멈춰 겹침 방지
+  function stopVoice() {
+    try {
+      if (S.curClip) { S.curClip.pause(); S.curClip.currentTime = 0; S.curClip = null; }
+    } catch (e) { /* noop */ }
+    if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* noop */ } }
+  }
+
+  // 내장 MP3 클립 재생 (실패/차단 시 조용히 무시 · 소리 끔 토글 준수)
+  function playClip(name, force) {
+    if (!S.voiceOn && !force) return false;
+    try {
+      preloadClips();
+      const a = S.clipPool && S.clipPool[name];
+      if (!a) return false;
+      if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { /* noop */ } }
+      if (S.curClip && S.curClip !== a) { try { S.curClip.pause(); S.curClip.currentTime = 0; } catch (e) { /* noop */ } }
+      try { a.pause(); a.currentTime = 0; } catch (e) { /* noop */ }
+      a.muted = false;
+      S.curClip = a;
+      const p = a.play();
+      if (p && typeof p.catch === 'function') p.catch(() => { });
+      return true;
+    } catch (e) { return false; }
+  }
+
+  // 동적 문장(상가명 포함 · 갈림길·합류 등) 보조: speechSynthesis (MP3 재생 전에 중지해 겹침 방지)
   function speak(text, force) {
     if (!S.voiceOn && !force) return;
     if (!S.audioUnlocked) return;
     if (!('speechSynthesis' in window)) return;
     try {
+      if (S.curClip) { try { S.curClip.pause(); S.curClip.currentTime = 0; } catch (e) { /* noop */ } S.curClip = null; }
       speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'ko-KR'; u.rate = 1.05; u.pitch = 1; u.volume = 1;
@@ -1048,8 +1113,9 @@
       setStatus('경로 완료 · 경로 주변 카메라 불러오는 중…');
       loadRouteCameras(route);
       prefetchShops(route);
-      if (!S.sim.on) speak('경로를 안내합니다. ' + (dest.name || '목적지') + '까지 ' + fmtDist(route.totalDist) + '입니다.');
+      if (!S.sim.on) playClip('start');
       closeDrawer();
+      closeParkPanel();
       return route;
     } catch (err) {
       console.error(err);
@@ -1766,7 +1832,7 @@
       $('turnSvg').innerHTML = buildTurnSvg(null, { kind: 'arrive' }, 0, []);
       $('turnList').innerHTML = '<div class="tl-row tl-turn"><div class="tl-txt"><b>도착</b><span>목적지</span></div></div>';
       updateRoadPill();
-      if (!S.ann.arrived) { S.ann.arrived = true; speak('목적지에 도착했습니다.'); }
+      if (!S.ann.arrived) { S.ann.arrived = true; playClip('arrive'); }
       return;
     }
     const d = Math.max(0, next.dist - S.progress);
@@ -1832,10 +1898,22 @@
     const dd = Math.max(10, Math.round(d / 10) * 10) + '미터 앞';
     const lead = near ? '잠시 후, ' : dd + ', ';
     const sh = next && next.shop && next.shop.name ? next.shop : null;
+    // 상가명이 없는 회전·직진·유턴·도착은 ko-kr-assistant-3 내장 MP3로 즉시 안내
+    if (desc.kind === 'arrive') { playClip('arrive'); return; }
+    if (!sh) {
+      const mod = (next && next.modifier) || '';
+      let clip = null;
+      if (desc.kind === 'straight') clip = 'straight';
+      else if (desc.verb === '유턴' || mod === 'uturn') clip = 'uturn';
+      else if (mod === 'left') clip = 'left';
+      else if (mod === 'right') clip = 'right';
+      else if (mod === 'slight left') clip = 'slight_left';
+      else if (mod === 'slight right') clip = 'slight_right';
+      if (clip) { playClip(clip); return; }
+    }
+    // 상가명이 들어간 동적 문장 · 갈림길·합류·진입로·회전교차로: speechSynthesis 보조
     let phrase;
-    if (desc.kind === 'arrive') {
-      phrase = near ? '목적지에 도착했습니다.' : '목적지가 ' + fmtDist(d) + ' 앞입니다.';
-    } else if (desc.kind === 'straight') {
+    if (desc.kind === 'straight') {
       if (sh) phrase = lead + shopSpot(sh) + (sh.dist <= 25 ? '를 지나 ' : '을 지나 ') + '계속 직진입니다.';
       else phrase = near ? '계속 직진입니다.' : dd + ', 계속 직진입니다.';
     } else if (sh) {
@@ -1931,12 +2009,12 @@
     if (chosen != null) {
       for (let i = 0; i < ths.length; i++) if (ths[i] >= chosen) S.ann.cam.add(key + ':' + ths[i]);
       const dd = Math.max(10, Math.round(d / 10) * 10);
-      speak('전방 ' + dd + '미터, 시속 ' + lim + '킬로미터 ' + label + ' 구간입니다.');
+      playClip(c.type === 2 ? 'cam_section' : 'cam_speed');
       beep(2);
     }
     if (over && !S.ann.over.has(key)) {
       S.ann.over.add(key);
-      speak('속도 초과! 제한속도 시속 ' + lim + '킬로미터입니다.');
+      playClip('overspeed');
       beep(4, 1040, 0.09);
     } else if (!over) {
       S.ann.over.delete(key);
@@ -2126,7 +2204,7 @@
     clearInterval(S.sim.timer);
     S.sim.timer = setInterval(simTick, 150);
     applySimPos();
-    speak('시뮬레이션을 시작합니다.');
+    playClip('sim_start');
     closeDrawer();
   }
 
@@ -2400,6 +2478,7 @@
 
   function openDrawer(panel) {
     closeFavPanel();
+    closeParkPanel();
     $('drawer').classList.remove('hidden');
     $('drawerMask').classList.remove('hidden');
     showPanel(panel || 'search');
@@ -2453,6 +2532,7 @@
     updateRecenter();
     rotateMapTo(0); // 안내 종료 → 정북(0°)
     toast('안내를 종료했습니다');
+    stopVoice();
   }
 
   function setSidebarCollapsed(on) {
@@ -2472,7 +2552,7 @@
     const t = $('setVoice');
     t.textContent = S.voiceOn ? 'ON' : 'OFF';
     t.classList.toggle('on', S.voiceOn);
-    if (!S.voiceOn && 'speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) { } }
+    if (!S.voiceOn) stopVoice();
   }
 
   function setTrafficUI() {
@@ -3218,11 +3298,135 @@
     p.classList.add('hidden');
     if (b) { b.classList.remove('active'); b.setAttribute('aria-expanded', 'false'); }
   }
-  function toggleFavPanel() { if (favIsOpen()) closeFavPanel(); else openFavPanel(); }
+  function toggleFavPanel() { if (favIsOpen()) closeFavPanel(); else { closeParkPanel(); openFavPanel(); } }
+
+  /* ---------------- 🅿️ 주변 공영주차장 (카카오 Places · 거리순) ---------------- */
+  function parkingOrigin() {
+    if (S.sim.on || S.pos.source === 'gps') return { lat: S.pos.lat, lng: S.pos.lng, label: '현재 위치' };
+    if (S.map && !S.mapFailed) {
+      try {
+        const c = S.map.getCenter();
+        if (c && isFinite(c.lat()) && isFinite(c.lng())) return { lat: c.lat(), lng: c.lng(), label: '지도 중심' };
+      } catch (e) { /* noop */ }
+    }
+    return { lat: HOME.lat, lng: HOME.lng, label: '우리집' };
+  }
+
+  function kakaoParkOpts(lat, lng, size, radius) {
+    const svc = window.kakao.maps.services;
+    return {
+      location: new window.kakao.maps.LatLng(lat, lng),
+      radius: radius || 3000,
+      size: size || 12,
+      sort: (svc && svc.SortBy && svc.SortBy.DISTANCE) || 'distance'
+    };
+  }
+
+  async function searchParking(lat, lng) {
+    const out = [], seen = new Set();
+    const add = (p) => {
+      const nm = String((p && p.place_name) || '').trim();
+      const la = parseFloat(p && p.y), ln = parseFloat(p && p.x);
+      if (!nm || !isFinite(la) || !isFinite(ln)) return;
+      const key = la.toFixed(5) + ',' + ln.toFixed(5);
+      if (seen.has(key)) return;
+      seen.add(key);
+      let dist = parseFloat(p.distance);
+      if (!isFinite(dist)) dist = hav(lat, lng, la, ln);
+      const addr = String(p.road_address_name || p.address_name || '').trim();
+      out.push({ name: nm, addr: addr, lat: la, lng: ln, dist: dist });
+    };
+    if (!S.kakaoPlaces) { try { await waitKakaoReady(1500); } catch (e) { /* noop */ } }
+    if (S.kakaoPlaces) {
+      try {
+        const arr = await kakaoPlacesCall('keyword', '공영주차장', kakaoParkOpts(lat, lng, 12, 3000));
+        for (let i = 0; i < arr.length; i++) add(arr[i]);
+      } catch (e) { /* noop */ }
+      // 결과가 적으면 카카오 주차장 카테고리(PK6)로 보충
+      if (out.length < 4) {
+        try {
+          const arr2 = await kakaoPlacesCall('category', 'PK6', kakaoParkOpts(lat, lng, 15, 3000));
+          for (let i = 0; i < arr2.length; i++) add(arr2[i]);
+        } catch (e) { /* noop */ }
+      }
+    }
+    out.sort((a, b) => a.dist - b.dist);
+    return out.slice(0, 12);
+  }
+
+  function parkIsOpen() { const p = $('parkPanel'); return !!p && !p.classList.contains('hidden'); }
+
+  function positionParkPanel() {
+    const p = $('parkPanel'), b = $('btnParking');
+    if (!p || p.classList.contains('hidden') || !b) return;
+    const r = b.getBoundingClientRect();
+    const vh = window.innerHeight || 600;
+    const ph = Math.min(p.scrollHeight || 0, vh - 16);
+    p.style.top = Math.round(Math.max(8, Math.min(r.top - 10, vh - ph - 8))) + 'px';
+  }
+
+  function closeParkPanel() {
+    const p = $('parkPanel'), b = $('btnParking');
+    if (!p) return;
+    p.classList.add('hidden');
+    if (b) { b.classList.remove('active'); b.setAttribute('aria-expanded', 'false'); }
+  }
+
+  function openParkPanel() {
+    const p = $('parkPanel'), b = $('btnParking');
+    if (!p) return;
+    if (favIsOpen()) closeFavPanel();
+    p.classList.remove('hidden');
+    if (b) { b.classList.add('active'); b.setAttribute('aria-expanded', 'true'); }
+    positionParkPanel();
+    loadParking();
+  }
+
+  function toggleParkPanel() { if (parkIsOpen()) closeParkPanel(); else openParkPanel(); }
+
+  async function loadParking() {
+    const box = $('parkList');
+    if (!box) return;
+    const seq = ++S.parkSeq;
+    const o = parkingOrigin();
+    const sub = $('parkSub');
+    if (sub) sub.textContent = o.label + ' 기준 · 반경 3km · 가까운 순';
+    box.innerHTML = '<div class="fp-hint">주변 공영주차장을 찾는 중…</div>';
+    positionParkPanel();
+    let list = [];
+    try { list = await searchParking(o.lat, o.lng); } catch (e) { list = []; }
+    if (seq !== S.parkSeq || !parkIsOpen()) return;
+    S.parkItems = list;
+    if (!list.length) {
+      box.innerHTML = '<div class="fp-hint">주변 3km 안에 공영주차장이 없거나 목록을 불러오지 못했습니다.</div>';
+      positionParkPanel();
+      return;
+    }
+    box.innerHTML = '';
+    list.forEach((it, i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'park-item'; b.dataset.idx = String(i);
+      b.innerHTML = '<span class="park-badge">P</span>' +
+        '<span class="fp-txt"><b>' + esc(it.name) + '</b>' +
+        (it.addr ? '<small>' + esc(it.addr) + '</small>' : '') + '</span>' +
+        '<span class="park-dist">' + esc(fmtDist(it.dist)) + '</span>';
+      box.appendChild(b);
+    });
+    positionParkPanel();
+  }
+
+  function parkGo(idx) {
+    const it = S.parkItems[idx];
+    if (!it) return;
+    unlockAudio();
+    hideStartCard();
+    closeParkPanel();
+    computeRoute({ name: it.name, lat: it.lat, lng: it.lng }, null, { followNow: true });
+  }
 
   /* ---------------- 이벤트 연결 ---------------- */
   function bindUI() {
-    document.addEventListener('pointerdown', unlockAudio, { once: true });
+    document.addEventListener('pointerdown', unlockAudio);
     bindStartSearch();
 
     $('btnSearch').addEventListener('click', () => openDrawer('search'));
@@ -3230,6 +3434,12 @@
     $('btnFavHome').addEventListener('click', () => startFav('home'));
     $('btnFavorites').addEventListener('click', toggleFavPanel);
     $('favClose').addEventListener('click', closeFavPanel);
+    $('btnParking').addEventListener('click', toggleParkPanel);
+    $('parkClose').addEventListener('click', closeParkPanel);
+    $('parkList').addEventListener('click', (e) => {
+      const b = (e.target && e.target.closest) ? e.target.closest('button[data-idx]') : null;
+      if (b) parkGo(parseInt(b.dataset.idx, 10));
+    });
     $('favList').addEventListener('click', onFavListClick);
     $('favAdd').addEventListener('click', openFavAddForm);
     $('favAddCancel').addEventListener('click', () => { resetFavAddForm(); positionFavPanel(); });
@@ -3245,13 +3455,13 @@
     });
     $('favNameInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); favSave(); } });
     document.addEventListener('pointerdown', (e) => {
-      if (!favIsOpen()) return;
       const t = e.target;
-      if (($('favPanel') && $('favPanel').contains(t)) || ($('btnFavorites') && $('btnFavorites').contains(t))) return;
-      closeFavPanel();
+      if (favIsOpen() && !(($('favPanel') && $('favPanel').contains(t)) || ($('btnFavorites') && $('btnFavorites').contains(t)))) closeFavPanel();
+      if (parkIsOpen() && !(($('parkPanel') && $('parkPanel').contains(t)) || ($('btnParking') && $('btnParking').contains(t)))) closeParkPanel();
     });
     window.addEventListener('resize', () => {
       positionFavPanel();
+      positionParkPanel();
       if (!S.frame) return;
       layoutMapFrame();
       if (!S.map || S.mapFailed) return;
@@ -3329,11 +3539,12 @@
     });
     window.addEventListener('online', () => { if (S.remoteOn) { remoteConnect(); remotePollSoon(0); } });
 
-    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDrawer(); });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeParkPanel(); } });
   }
 
   /* ---------------- 시작 ---------------- */
   function init() {
+    preloadClips();
     window.__navOnAuthFail = onMapAuthFail;
     initMap();
     initKakao();

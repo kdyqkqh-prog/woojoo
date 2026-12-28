@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body class="theme-light">
 
@@ -34,6 +34,10 @@
     <button id="btnFavorites" class="sb-btn" title="즐겨찾기 펼치기/접기" aria-expanded="false" aria-controls="favPanel">
       <svg viewBox="0 0 24 24" class="ic"><path d="M12 3.6 L14.6 8.9 L20.4 9.7 L16.2 13.8 L17.2 19.6 L12 16.8 L6.8 19.6 L7.8 13.8 L3.6 9.7 L9.4 8.9 Z"/></svg>
       <span>즐겨찾기</span>
+    </button>
+    <button id="btnParking" class="sb-btn" title="현재 위치 주변 공영주차장" aria-expanded="false" aria-controls="parkPanel">
+      <svg viewBox="0 0 24 24" class="ic"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M9.4 17.2 V6.8 H13.1 A3.1 3.1 0 0 1 13.1 13 H9.4"/></svg>
+      <span>주차장</span>
     </button>
     <button id="btnReroute" class="sb-btn" title="현재 위치에서 다시 계산">
       <svg viewBox="0 0 24 24" class="ic"><path d="M20 12 A8 8 0 1 1 16.5 5.5"/><path d="M17 2 V6 H13"/></svg>
@@ -86,6 +90,16 @@
     </div>
     <button id="favAddCancel" class="fp-cancel">취소</button>
   </div>
+</aside>
+
+<!-- 🅿️ 주변 공영주차장 플로팅 패널 (사이드바 주차장 버튼으로 열기 · 거리순) -->
+<aside id="parkPanel" class="fav-panel park-panel hidden" aria-label="주변 공영주차장">
+  <div class="fp-head">
+    <div class="fp-title">🅿️ 주변 공영주차장</div>
+    <button id="parkClose" class="fp-close" title="닫기" aria-label="주차장 목록 닫기">✕</button>
+  </div>
+  <div id="parkSub" class="park-sub">현재 위치 기준 · 가까운 순</div>
+  <div id="parkList" class="park-list"></div>
 </aside>
 
 <!-- 좌상단 HUD: 다음 회전 카드 + 교차로 미니 다이어그램 + 차선 안내 + 단속카메라 배너(턴 카드 바로 아래, 같은 폭) -->
@@ -164,7 +178,7 @@
   <div class="ss-title">🚗 어디로 갈까요?</div>
   <div class="ss-inputrow">
     <svg viewBox="0 0 24 24" class="ic ss-ic"><circle cx="11" cy="11" r="6.5"/><path d="M16 16 L21 21"/></svg>
-    <input id="ssInput" type="search" placeholder="목적지 검색 (예: 부산역, 동래역)" autocomplete="off" enterkeyhint="search">
+    <input id="ssInput" type="search" placeholder="목적지 검색" autocomplete="off" enterkeyhint="search">
     <button id="ssBtn" class="ss-btn">검색</button>
   </div>
   <div id="ssResults" class="ss-results hidden"></div>
@@ -197,7 +211,7 @@
     <!-- 검색 -->
     <section id="panel-search" class="panel">
       <div class="search-row">
-        <input id="searchInput" type="search" placeholder="목적지 검색 (예: 부산역, 동래역)" autocomplete="off" enterkeyhint="search">
+        <input id="searchInput" type="search" placeholder="목적지 검색" autocomplete="off" enterkeyhint="search">
         <button id="searchBtn" class="btn-primary">검색</button>
       </div>
       <div class="fav-row">
@@ -313,6 +327,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
