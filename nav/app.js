@@ -84,7 +84,7 @@
     sim: { on: false, s: 0, speed: 50, last: 0, timer: null },
     ss: { timer: null, seq: 0 },
     favPick: null, favTimer: null, favSeq: 0,
-    ann: { man: new Set(), cam: new Set(), over: new Set(), arrived: false },
+    ann: { man: new Set(), cam: new Set(), over: new Set(), camPass: new Set(), camWatched: null, arrived: false },
     camSec: { key: '', t: 0, prog: 0, sumD: 0, sumT: 0 },
     offRouteSince: 0, rerouting: false,
     geoDenied: false, lastGeo: null, moveTimer: null, zoomTimer: null,
@@ -1365,6 +1365,49 @@
     return true;
   }
 
+  // v40: 단속카메라 통과 차임 "띵동!" — E5(659Hz) → G5(784Hz) 사인 2음 상승, 부드러운 감쇠, 약 0.35초, S.masterGain 경유(안내 음량 슬라이더 연동)
+  function playCamPassChime() {
+    const ctx = S.audioCtx || ensureAudioCtx();
+    if (!ctx) return false;
+    try {
+      if (ctx.state === 'suspended') { const r = ctx.resume(); if (r && r.catch) r.catch(() => { }); }
+      const t0 = (ctx.currentTime || 0) + 0.01;
+      const notes = [{ f: 659.25, off: 0, dur: 0.16 }, { f: 783.99, off: 0.15, dur: 0.2 }];
+      const out = S.masterGain || ctx.destination;
+      for (let i = 0; i < notes.length; i++) {
+        const n = notes[i];
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine';
+        const s = t0 + n.off;
+        try {
+          if (o.frequency && o.frequency.setValueAtTime) o.frequency.setValueAtTime(n.f, s);
+          else if (o.frequency) o.frequency.value = n.f;
+        } catch (e1) { if (o.frequency) o.frequency.value = n.f; }
+        g.gain.setValueAtTime(0.0001, s);
+        g.gain.exponentialRampToValueAtTime(0.3, s + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, s + n.dur);
+        o.connect(g); g.connect(out);
+        o.start(s); o.stop(s + n.dur + 0.02);
+      }
+      S.chimeCount = (S.chimeCount || 0) + 1;
+      S.lastChimeAt = Date.now();
+      return true;
+    } catch (e) { recordAudioErr(e); return false; }
+  }
+
+  // v40: 추적하던 단속카메라가 진행거리 뒤로 넘어가면(막 통과) 1회성 "띵동!" 차임
+  function checkCamPass() {
+    const w = S.ann && S.ann.camWatched;
+    if (!w || !w.key) return;
+    if (S.progress > w.rdist && !S.ann.camPass.has(w.key)) {
+      S.ann.camPass.add(w.key);
+      S.ann.camWatched = null;
+      const played = playCamPassChime();
+      (S.camPassLog = S.camPassLog || []).push({ key: w.key, lim: w.lim, type: w.type, rdist: Math.round(w.rdist), at: Date.now(), played: played });
+      window.__navCam && (window.__navCam.lastPass = S.camPassLog[S.camPassLog.length - 1]);
+    }
+  }
+
   function beep(count, freq, dur) {
     if (!S.audioUnlocked || !S.audioCtx) return;
     try {
@@ -1863,7 +1906,7 @@
       S.navActive = true;
       S.progDrawn = -1;
       S.roadGeo = null;
-      S.ann = { man: new Set(), cam: new Set(), over: new Set(), arrived: false };
+      S.ann = { man: new Set(), cam: new Set(), over: new Set(), camPass: new Set(), camWatched: null, arrived: false };
       S.offRouteSince = 0;
       drawRoute(route);
       renderMapCameras();
@@ -2748,10 +2791,10 @@
     if (desc.kind === 'straight') return;
     // 상가명이 없는 방향 전환·유턴·큰 분기는 내장 MP3 (우선순위 큐 적용)
     const fbClip = maneuverClip(next, desc);
-    // v37: 갈림길·진입로·출구(fork / on ramp / off ramp)는 전용 방향 클립으로 명확히 안내 (P2 임박 / P3 사전)
-    // v40: v38 의 30m 재안내 단계 제거 — fork 도 80m 임박 1회만
+    // v37: 갈림길·진입로·출구(fork / on ramp / off ramp)는 전용 방향 클립으로 명확히 안내
+    // v40: 갈림길 클립은 80m 임박(near)에서 딱 1회만 — 500m/150m 사전 안내에서는 무발화 (30m 단계도 없음)
     const forkClip = forkClipOf(next);
-    if (forkClip) { playClip(forkClip, turnPrio); return; }
+    if (forkClip) { if (near) playClip(forkClip, turnPrio); return; }
     if (!sh) {
       let clip = null;
       if (desc.verb === '유턴' || mod === 'uturn') clip = 'uturn';
@@ -2856,8 +2899,11 @@
       resetCamSec();
       setOverspeed(false);
       setSpeedLimitBadge(null);
+      if (S.ann) S.ann.camWatched = null;
       return;
     }
+    // v40: 추적하던 단속카메라를 진행거리가 지나갔으면 1회성 통과 차임("띵동!")
+    checkCamPass();
     const c = findUpcomingCam(S.progress);
     if (!c) {
       warn.classList.add('hidden');
@@ -2885,6 +2931,8 @@
     if (over) warn.classList.add('over'); else warn.classList.remove('over');
 
     const key = Math.round(c.rdist) + '_' + lim + '_' + c.type;
+    // v40: 통과 차임 판별용으로 지금 HUD 가 추적 중인 카메라를 기억
+    S.ann.camWatched = { key: key, rdist: c.rdist, lim: lim, type: c.type };
     const ths = [500, 150, 40];
     let chosen = null;
     for (let i = 0; i < ths.length; i++) {
@@ -3396,7 +3444,7 @@
     S.progDrawn = -1;
     S.roadGeo = null;
     S.shopToken++;
-    S.ann = { man: new Set(), cam: new Set(), over: new Set(), arrived: false };
+    S.ann = { man: new Set(), cam: new Set(), over: new Set(), camPass: new Set(), camWatched: null, arrived: false };
     clearRouteArrows();
     hideLaneBar();
     laneBarKey = '';
@@ -4973,7 +5021,7 @@
     setInterval(updateBottomBar, 15000);
     setVoiceVol(S.voiceVol); // v37: 저장된 안내 음량을 슬라이더 UI·GainNode 에 반영
     window.__nav = S;
-    window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS }; // v37 진단용
+    window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime }; // v37 진단용 · v40 통과 차임
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
