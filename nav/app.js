@@ -17,25 +17,27 @@
   const NAV_BASE = location.origin + location.pathname.replace(/index\.html$/, '');
   const OSRM_PRIMARY = 'https://router.project-osrm.org/route/v1/driving/';
   const OSRM_FALLBACK = 'https://routing.openstreetmap.de/routed-car/route/v1/driving/';
+  // 밝은 지도 2종: Liberty(기본, 상세) ↔ Positron(심플 미니멀)
   const MAP_STYLES = {
-    dark: 'https://tiles.openfreemap.org/styles/dark',
-    light: 'https://tiles.openfreemap.org/styles/positron'
+    liberty: 'https://tiles.openfreemap.org/styles/liberty',
+    positron: 'https://tiles.openfreemap.org/styles/positron'
   };
   const RASTER_FALLBACK = {
-    dark: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-    light: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png'
+    liberty: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png',
+    positron: 'https://tile.openstreetmap.de/{z}/{x}/{y}.png'
   };
   const MAP_ATTR_VECTOR = '&copy; <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> &copy; OpenStreetMap contributors';
   const MAP_ATTR_RASTER = {
-    dark: '&copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
-    light: '&copy; OpenStreetMap contributors · OSM.de'
+    liberty: '&copy; OpenStreetMap contributors · OSM.de',
+    positron: '&copy; OpenStreetMap contributors · OSM.de'
   };
   const THEME_KEY = 'navTheme';
   const $ = (id) => document.getElementById(id);
 
   const S = {
     map: null, attribCtl: null,
-    theme: 'dark', glLayer: null, glMap: null, glReady: false, glFailed: false, baseMode: null, rasterLayer: null,
+    theme: 'liberty', glLayer: null, glMap: null, glReady: false, glFailed: false, baseMode: null, rasterLayer: null,
+    userZoom: null, autoView: false, userZooming: false,
     camLayer: null, corridorLayer: null, routeCase: null, routeLine: null,
     posMarker: null, destMarker: null,
     camIndex: null, tiles: new Map(), tilePromises: new Map(), loadedCamCount: 0,
@@ -175,7 +177,7 @@
 
   function initMap() {
     S.map = L.map('map', {
-      zoomControl: false, attributionControl: false, zoomSnap: 0.5, zoomDelta: 0.5, fadeAnimation: false
+      zoomControl: false, attributionControl: false, zoomSnap: 0.1, zoomDelta: 0.5, fadeAnimation: false
     }).setView([HOME.lat, HOME.lng], 14);
     S.attribCtl = L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(S.map);
     addBaseMap();
@@ -187,6 +189,19 @@
       S.moveTimer = setTimeout(onMapMoveEnd, 220);
     });
     S.map.on('dragstart', () => { S.follow = false; updateRecenter(); });
+    // 사용자가 직접 줌아웃하면 추종 일시 해제(전체 경로 보기), 직접 확대하면 그 줌을 존중
+    S.map.on('zoomstart', () => { if (!S.autoView) S.userZooming = true; });
+    S.map.on('zoomend', () => {
+      if (!S.userZooming) return;
+      S.userZooming = false;
+      if (S.route && S.navActive) {
+        const base = drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed);
+        const z = S.map.getZoom();
+        if (z < base - 0.2) { S.follow = false; S.userZoom = null; }
+        else if (z > base) S.userZoom = z;
+      }
+      updateRecenter();
+    });
   }
 
   // 기본 지도: OpenFreeMap 무료 벡터 지도 (야간 Dark / 주간 Positron) + MapLibre GL.
@@ -205,17 +220,11 @@
   function useRasterFallback() {
     if (!S.map) return;
     if (S.rasterLayer) { S.map.removeLayer(S.rasterLayer); S.rasterLayer = null; }
-    if (S.theme === 'light') {
-      S.rasterLayer = L.tileLayer(RASTER_FALLBACK.light, {
-        maxZoom: 19, maxNativeZoom: 19,
-        attribution: MAP_ATTR_RASTER.light
-      }).addTo(S.map);
-    } else {
-      S.rasterLayer = L.tileLayer(RASTER_FALLBACK.dark, {
-        maxZoom: 19, maxNativeZoom: 16,
-        attribution: MAP_ATTR_RASTER.dark
-      }).addTo(S.map);
-    }
+    const key = S.theme === 'positron' ? 'positron' : 'liberty';
+    S.rasterLayer = L.tileLayer(RASTER_FALLBACK[key], {
+      maxZoom: 19, maxNativeZoom: 19,
+      attribution: MAP_ATTR_RASTER[key]
+    }).addTo(S.map);
     S.baseMode = 'raster';
     afterBaseLayerChanged();
   }
@@ -280,24 +289,30 @@
     }
   }
 
-  /* ---------------- 주간/야간 테마 ---------------- */
+  /* ---------------- 지도 스타일: Liberty(상세) ↔ Positron(심플) ---------------- */
+  // 예전 저장값 호환: 'dark' → liberty, 'light' → positron, 없음/기타 → liberty(기본)
+  function normalizeTheme(t) {
+    if (t === 'positron' || t === 'light') return 'positron';
+    return 'liberty';
+  }
+
   function routeColors() {
-    return S.theme === 'light'
-      ? { line: '#0284c7', 'case': '#ffffff' }
-      : { line: '#4dd0ff', 'case': '#04203a' };
+    // Liberty·Positron 둘 다 밝은 톤 → 선명한 네비 블루 본선 + 흰 외곽선
+    return { line: '#0066ff', 'case': '#ffffff' };
   }
 
   function applyTheme(theme, opts) {
     opts = opts || {};
-    S.theme = theme === 'light' ? 'light' : 'dark';
-    const light = S.theme === 'light';
-    if (document.body) document.body.classList.toggle('theme-light', light);
+    S.theme = normalizeTheme(theme);
+    const simple = S.theme === 'positron';
+    // 두 스타일 모두 밝은 지도 → 라이트 카드 테마 고정
+    if (document.body) document.body.classList.add('theme-light');
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', light ? '#f1f5f9' : '#0b0f17');
+    if (meta) meta.setAttribute('content', '#f1f5f9');
     const btn = $('btnTheme');
     if (btn) {
-      btn.textContent = light ? '🌙 야간' : '☀️ 주간';
-      btn.title = light ? '야간(다크) 지도로 전환' : '주간(밝은) 지도로 전환';
+      btn.textContent = simple ? '🏙 상세' : '🧼 심플';
+      btn.title = simple ? '상세 지도(Liberty)로 전환' : '심플 지도(Positron)로 전환';
       btn.setAttribute('aria-label', btn.title);
     }
     try { localStorage.setItem(THEME_KEY, S.theme); } catch (e) { /* noop */ }
@@ -308,7 +323,34 @@
   }
 
   function toggleTheme() {
-    applyTheme(S.theme === 'light' ? 'dark' : 'light');
+    applyTheme(S.theme === 'positron' ? 'liberty' : 'positron');
+  }
+
+  /* ---------------- 클로즈업 주행 뷰 ---------------- */
+  // 속도별 추종 줌: 저속 ~17.8(골목·건물 큼직) → 70km/h+ ~16.5(살짝 완만)
+  function drivingZoom(speedKmh) {
+    const sp = (speedKmh == null || isNaN(speedKmh)) ? 0 : speedKmh;
+    if (sp <= 50) return 17.8;
+    if (sp >= 70) return 16.5;
+    return 17.8 + (16.5 - 17.8) * ((sp - 50) / 20);
+  }
+
+  function followZoomFor(speedKmh) {
+    const base = drivingZoom(speedKmh);
+    return S.userZoom != null ? Math.max(base, S.userZoom) : base;
+  }
+
+  // 내 차를 화면 세로 67% 지점(아래 1/3)에 두고, 헤딩 방향(동/서)으로 살짝 앞쪽을 본다.
+  function applyFollowView(lat, lng, zoom) {
+    if (!S.map) return;
+    const size = S.map.getSize();
+    const carPix = S.map.project([lat, lng], zoom);
+    const hdg = ((S.pos.heading || 0) + 360) % 360;
+    const side = Math.sin(hdg * Math.PI / 180) * size.y * 0.06; // 진행 방향 쪽으로 약간 앞쪽
+    const center = S.map.unproject(L.point(carPix.x + side, carPix.y - size.y * 0.175), zoom);
+    S.autoView = true;
+    S.map.setView(center, zoom, { animate: false });
+    S.autoView = false;
   }
 
   /* ---------------- 카메라 타일 ---------------- */
@@ -682,16 +724,20 @@
     if (S.routeCase) { S.map.removeLayer(S.routeCase); S.routeCase = null; }
     if (S.routeLine) { S.map.removeLayer(S.routeLine); S.routeLine = null; }
     const rc = routeColors();
-    S.routeCase = L.polyline(route.line, { color: rc['case'], weight: 17, opacity: 0.95, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
-    S.routeLine = L.polyline(route.line, { color: rc.line, weight: 8, opacity: 1, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
+    // 굵고 선명한 경로선: 흰 외곽선 15px + 네비 블루 본선 10px
+    S.routeCase = L.polyline(route.line, { color: rc['case'], weight: 15, opacity: 0.98, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
+    S.routeLine = L.polyline(route.line, { color: rc.line, weight: 10, opacity: 1, lineJoin: 'round', lineCap: 'round' }).addTo(S.map);
   }
 
   function fitRoute(route) {
     const b = L.latLngBounds(route.line);
     const portrait = window.innerWidth < 760 || (window.innerHeight > window.innerWidth);
     const pad = portrait ? { topLeft: [10, 150], bottomRight: [10, 150] } : { topLeft: [40, 190], bottomRight: [40, 130] };
+    S.autoView = true;
     S.map.fitBounds(b, { paddingTopLeft: pad.topLeft, paddingBottomRight: pad.bottomRight, animate: false });
+    S.autoView = false;
     S.follow = true;
+    S.userZoom = null;
     updateRecenter();
   }
 
@@ -951,7 +997,8 @@
       updateCameraHud(speedKmh);
       updateHudEta();
       if (S.follow && !opts.noCenter) {
-        S.map.setView([lat, lng], Math.max(S.map.getZoom(), 15.5), { animate: false });
+        // 클로즈업 주행 뷰: 내 차 하단 1/3 + 굵은 경로선
+        applyFollowView(lat, lng, followZoomFor(speedKmh));
       }
     } else {
       if (S.follow) S.map.setView([lat, lng], Math.max(S.map.getZoom(), 14), { animate: false });
@@ -1023,6 +1070,7 @@
     S.sim.last = performance.now();
     S.navActive = true;
     S.follow = true;
+    S.userZoom = null;
     updateRecenter();
     $('simBar').classList.remove('hidden');
     updateSimTexts();
@@ -1307,8 +1355,13 @@
 
     $('btnRecenter').addEventListener('click', () => {
       S.follow = true;
+      S.userZoom = null;
       updateRecenter();
-      S.map.setView([S.pos.lat, S.pos.lng], Math.max(S.map.getZoom(), 15.5));
+      if (S.route && S.navActive) {
+        applyFollowView(S.pos.lat, S.pos.lng, drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed));
+      } else {
+        S.map.setView([S.pos.lat, S.pos.lng], Math.max(S.map.getZoom(), 14));
+      }
     });
 
     $('simStart').addEventListener('click', () => startSim(false));
@@ -1334,7 +1387,7 @@
   function init() {
     let savedTheme = null;
     try { savedTheme = localStorage.getItem(THEME_KEY); } catch (e) { /* noop */ }
-    applyTheme(savedTheme === 'light' ? 'light' : 'dark', { mapNotReady: true });
+    applyTheme(savedTheme || 'liberty', { mapNotReady: true });
     initMap();
     bindUI();
     updateHudSpeed(null);
