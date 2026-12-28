@@ -209,12 +209,12 @@ body.sb-collapsed .sidebar { display: none; }
 }
 .tc-head { display: flex; align-items: center; gap: 3px; padding: 1px 2px 6px 1px; }
 .turn-arrow {
-  flex: 0 0 44px; flex-shrink: 0; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
+  flex: 0 0 56px; flex-shrink: 0; width: 56px; height: 48px; display: flex; align-items: center; justify-content: center;
   font-size: 24px; line-height: 1; font-weight: 600; color: #3b9bff;
   text-shadow: 0 0 10px rgba(59, 155, 255, .4);
 }
 /* v32: 유니코드 화살표(↰ ↱ ↖ ↗ ↶ ↑ ◎ ↻) 대신 인라인 SVG — 테슬라 리눅스 크로미움에서도 100% 렌더 */
-/* v45: 좌상단 방향 화살표를 남은 거리 숫자(.turn-dist 45px)와 같은 높이(44px)로 키움 */
+/* v45: 44px → v46: 오른쪽 2자리 거리 숫자 크기(56×48)로 확대 */
 .turn-arrow svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .tc-headtext { flex: 1; min-width: 0; }
 .turn-dist { margin-bottom: 4px; font-size: 45px; font-weight: 700; line-height: 1; letter-spacing: -0.6px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -227,8 +227,8 @@ body.sb-collapsed .sidebar { display: none; }
   display: flex; gap: 4px; align-items: stretch; border-radius: 9px;
   background: rgba(255, 255, 255, .05); padding: 3px 5px 3px 3px; min-height: 56px;
 }
-.tc-svg { flex: none; width: 56px; display: flex; align-items: center; justify-content: center; }
-.tc-svg svg { display: block; width: 54px; height: auto; }
+.tc-svg { flex: none; width: 48px; display: flex; align-items: center; justify-content: center; }
+.tc-svg svg { display: block; width: 46px; height: auto; } /* v46: 54×51 → 46×43 */
 .tc-list { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0; gap: 2px; }
 .tl-row { display: flex; align-items: center; gap: 4px; }
 .tl-row .tl-txt { display: flex; flex-direction: column; line-height: 1.12; min-width: 0; }
@@ -253,6 +253,32 @@ body.sb-collapsed .sidebar { display: none; }
 .lane svg { display: block; width: 18px; height: 30px; }
 .lane.valid svg { filter: drop-shadow(0 0 5px rgba(255, 255, 255, .28)); }
 
+/* ---------- v46: 하이패스 차로 바 (톨게이트 1km 이내 · 공공데이터포털 영업소별 하이패스차로) ---------- */
+.lane-bar.hp {
+  flex-direction: column; align-items: stretch; gap: 6px;
+  width: max-content; max-width: min(88vw, 440px);
+  padding: 8px 10px 9px; border-radius: 14px;
+}
+.lane-bar.hp .hp-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; white-space: nowrap; }
+.hp-title { font-size: 12px; font-weight: 600; color: #cbd5e1; letter-spacing: -.2px; }
+.hp-title b { color: #fff; font-weight: 800; }
+.hp-meta { display: flex; align-items: center; gap: 6px; }
+.hp-dist { font-size: 12.5px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; }
+.hp-toll { font-size: 10.5px; font-weight: 700; color: #fde68a; background: rgba(253, 230, 138, .12); border-radius: 6px; padding: 2px 5px; }
+.hp-row { display: flex; align-items: stretch; gap: 4px; }
+.hp-lane {
+  flex: 1 1 0; min-width: 0; height: 36px; border-radius: 8px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1;
+}
+.hp-lane b { font-weight: 800; letter-spacing: -.4px; }
+.hp-lane i { font-style: normal; font-weight: 700; margin-top: 2px; }
+.hp-lane.h { background: #2563eb; color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), 0 2px 8px rgba(37, 99, 235, .45); }
+.hp-lane.h b { font-size: 16px; }
+.hp-lane.h i { font-size: 8.5px; color: #dbeafe; }
+.hp-lane.h.f { background: #1d4ed8; }
+.hp-lane.g { background: #3b4250; color: #cbd5e1; }
+.hp-lane.g b { font-size: 11.5px; font-weight: 700; }
+
 /* ---------- 경로 위 진행 방향 화살표 (앞으로 갈 파란선 위, 네이버 지도 overlayLayer) ---------- */
 .rnav-arrows {
   position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible;
@@ -270,7 +296,7 @@ body.sb-collapsed .sidebar { display: none; }
    .turn-card padding-left 6 + .tc-diagram padding-left 3 + .tc-svg 폭 56/2 = 37px 중심 → margin-left = 37 - 35(배지 절반) = 2px
    (구간단속의 오른쪽 다크 박스는 표지판 오른쪽에 절대 배치라 정렬에 영향 없음) */
 .cam-warn {
-  position: relative; align-self: flex-start; margin-left: 2px; width: 70px;
+  position: relative; align-self: flex-start; margin-left: -2px; width: 70px; /* v46: .tc-svg 48px → 중심 6+3+24=33, 33-35=-2 */
   display: flex; align-items: center;
   padding: 0; border: none; border-radius: 0; background: transparent;
   box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
@@ -656,15 +682,15 @@ body.sb-collapsed .sidebar { display: none; }
 .junc-pin svg { display: block; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .55)); }
 .cam-ico { width: 48px; height: 48px; display: flex; align-items: center; justify-content: center; }
 .cam-badge {
-  width: 46px; height: 46px; border-radius: 13px; display: flex; align-items: center; justify-content: center;
+  width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
   font-size: 20px; font-weight: 700; color: #fff; border: 2.5px solid #fff;
   box-shadow: 0 2px 8px rgba(0, 0, 0, .6); background: #dc2626; font-variant-numeric: tabular-nums;
 }
-.cam-badge.small { width: 32px; height: 32px; font-size: 14px; border-radius: 9px; border-width: 2px; }
-.cam-badge.t0 { background: #dc2626; }
-.cam-badge.t1 { background: #e8590c; }
-.cam-badge.t2 { background: #7c3aed; }
-.cam-badge.t4 { background: #0284c7; }
+.cam-badge.small { width: 32px; height: 32px; font-size: 14px; border-radius: 50%; border-width: 2px; }
+/* v46: 원형 색상 구분 — 빨강(일반 과속·신호+과속) · 노랑(어린이 보호구역 · 검정 숫자) · 보라(구간단속) */
+.cam-badge.t0, .cam-badge.t1, .cam-badge.t4 { background: #dc2626; color: #fff; }
+.cam-badge.t2 { background: #7c3aed; color: #fff; }
+.cam-badge.school { background: #facc15; color: #111827; }
 .cam-badge.inroute { outline: 3px solid rgba(56, 189, 248, .95); }
 .cam-badge.nolim { font-size: 14px; }
 .cam-dot { width: 14px; height: 14px; border-radius: 50%; background: #94a3b8; border: 2px solid #e2e8f0; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
@@ -693,7 +719,7 @@ body.sb-collapsed .sidebar { display: none; }
   .hud-left { top: 6px; left: calc(var(--sb-w) + 6px); width: auto; right: 56px; max-width: none; gap: 8px; }
   .turn-card { width: 100%; padding: 12px 6px 7px; border-radius: 13px; }
   .tc-head { gap: 3px; padding-bottom: 7px; }
-  .turn-arrow { flex: 0 0 42px; flex-shrink: 0; width: 42px; height: 42px; font-size: 22px; }
+  .turn-arrow { flex: 0 0 48px; flex-shrink: 0; width: 48px; height: 42px; font-size: 22px; }
   .turn-arrow svg { width: 100%; height: 100%; }
   .turn-dist { font-size: 43px; font-weight: 700; }
   .turn-dist small { font-size: 21px; font-weight: 700; }
@@ -701,8 +727,8 @@ body.sb-collapsed .sidebar { display: none; }
   .turn-main.long { font-size: 10px; }
   .turn-sub { font-size: 10px; }
   .tc-diagram { min-height: 54px; padding: 3px 5px 3px 3px; gap: 4px; border-radius: 9px; }
-  .tc-svg { width: 52px; }
-  .tc-svg svg { width: 50px; }
+  .tc-svg { width: 44px; }
+  .tc-svg svg { width: 42px; }
   .tl-row { gap: 4px; }
   .tl-row .tl-txt b { font-size: 12px; }
   .tl-turn .tl-txt b { font-size: 12px; }
@@ -711,7 +737,12 @@ body.sb-collapsed .sidebar { display: none; }
   .lane-bar { padding: 5px 8px; border-radius: 12px; }
   .lane { padding: 0 5px; }
   .lane svg { width: 16px; height: 26px; }
-  .cam-warn { width: 62px; margin-left: 4px; } /* 모바일: 6+3+52/2=35px 중심 - 31 = 4px */
+  .lane-bar.hp { padding: 6px 8px 8px; gap: 5px; max-width: 92vw; }
+  .hp-lane { height: 32px; }
+  .hp-lane.h b { font-size: 14px; }
+  .hp-lane.g b { font-size: 10.5px; }
+  .hp-title { font-size: 11px; }
+  .cam-warn { width: 62px; margin-left: 0; } /* 모바일(v46): 6+3+44/2=31px 중심 - 31 = 0px */
   .cam-warn-sign { width: 62px; }
   .cam-warn-circle { width: 62px; height: 62px; border-width: 6px; }
   .cam-warn-ic { width: 15px; top: 2px; }

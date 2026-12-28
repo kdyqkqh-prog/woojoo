@@ -65,7 +65,7 @@
     arrowZoom: -1, arrowProg: -1, arrowSpacing: 0, arrowMinAhead: 0, arrowRoute: null, arrowZoomTimer: null,
     posMarker: null, destMarker: null,
     camMarkers: [], corridorMarkers: [],
-    autoView: false, userZoom: null, userZooming: false,
+    autoView: false, userZoom: null, userZooming: false, overview: false,
     progDrawn: -1, roadGeo: null, roadGeoBusy: false, roadGeoLastTry: 0, sbCollapsed: false,
     camIndex: null, tiles: new Map(), tilePromises: new Map(), loadedCamCount: 0, mapShown: 0,
     pos: { lat: HOME.lat, lng: HOME.lng, heading: 0, speed: null, source: 'fallback' },
@@ -97,7 +97,9 @@
     tl: { key: '', loaded: false, loading: false, regions: [], regionLabel: '', active: null, data: null, pageMap: null,
       lastFetchAt: 0, lastFetchId: '', fetchBusy: false, failCount: 0, failUntil: 0, timer: null },
     // 🚗 실시간 카카오모빌리티 길찾기 (v39 · 키는 이 기기 localStorage에만 저장)
-    km: { key: '' }, routeSource: ''
+    km: { key: '' }, routeSource: '',
+    // 🛣️ v46: 전국 고속도로 하이패스 차로 (tollgates/hipass.json · 정적 데이터)
+    hipass: null, hipassP: null, hipassIdx: null
   };
 
   /* ---------------- 유틸 ---------------- */
@@ -725,6 +727,9 @@
       html = '<div class="cam-ico"><div class="cam-dot"></div></div>';
     } else {
       const cls = ['cam-badge', 't' + t];
+      // v46: 어린이 보호구역(제한속도 30 또는 이름에 어린이/school) = 노란 원 · 구간단속(t2) = 보라 · 그 외 = 빨강
+      const isSchool = t !== 2 && lim > 0 && (lim === 30 || /어린이|school/i.test(String(c[5] || '')));
+      if (isSchool) cls.push('school');
       if (small) cls.push('small');
       if (inRoute) cls.push('inroute');
       let txt;
@@ -754,7 +759,8 @@
     // 경로 안내 중에는 내 경로선 35m 이내 카메라만 지도에 표시(경로 밖·옆 골목 카메라는 숨김). 주변 전체 표시는 안내 중이 아닐 때만.
     if (S.route && S.navActive) { updateStatusLine(); return; }
     const zoom = S.map.getZoom();
-    if (zoom < 12.5) { updateStatusLine(); return; }
+    // v46: 전체 보기(overview) 또는 줌 < 13.5 이면 지도 위 단속카메라 숫자 마커 숨김
+    if (S.overview || zoom < 13.5) { updateStatusLine(); return; }
     const b = viewBox(0.02);
     const centerLat = b.centerLat, centerLng = b.centerLng;
     const maxN = zoom < 14.5 ? 140 : zoom < 16 ? 260 : zoom < 17.5 ? 420 : 600;
@@ -792,9 +798,12 @@
   function drawCorridorMarkers() {
     clearMarkerList(S.corridorMarkers);
     if (!S.route || !S.navActive || !S.camShow || !S.map || S.mapFailed) { updateStatusLine(); return; }
+    // v46: 전체 보기(overview) 또는 줌 < 13.5 이면 지도 위 단속카메라 숫자 마커 숨김 · 내 위치/진행↑ 복귀 시 다시 표시
+    const zoom = S.map.getZoom();
+    if (S.overview || zoom < 13.5) { S.mapShown = 0; updateStatusLine(); return; }
     // 내 경로선에서 좌우 35m 이내에 있는 단속카메라만 표시
     const list = (S.route.nearCams || []).slice(0, 500);
-    const small = S.map.getZoom() < 15.5;
+    const small = zoom < 15.5;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       const arr = [c.lat, c.lng, c.lim, c.type, c.cnt, c.name];
@@ -1956,6 +1965,7 @@
       S.route = route;
       S.progress = 0;
       S.navActive = true;
+      S.overview = false; // v46: 새 경로 계산 → 전체 보기 해제
       S.progDrawn = -1;
       S.roadGeo = null;
       S.ann = { man: new Set(), cam: new Set(), over: new Set(), camPass: new Set(), camWatched: null, arrived: false };
@@ -2623,10 +2633,13 @@
   const LANE_SHOW_DIST = 500; // 회전 지점 500m 앞부터 차선 안내 표시
   const LANE_MAX = 8;         // 알약 폭이 넘치지 않게 동시에 그리는 차선 상한
   let laneBarKey = '';
+  let laneBarMode = ''; // v46: '' | 'lane' | 'hp'
+  let hipassBarKey = '';
 
   function hideLaneBar() {
     const bar = $('laneBar');
-    if (bar) bar.classList.add('hidden');
+    if (bar) { bar.classList.add('hidden'); bar.classList.remove('hp'); }
+    laneBarMode = ''; hipassBarKey = ''; laneBarKey = '';
   }
 
   function laneIndSet(lane) {
@@ -2668,7 +2681,8 @@
   function renderLaneBar(lanes) {
     const bar = $('laneBar');
     if (!bar) return;
-    if (!lanes || !lanes.length) { bar.classList.add('hidden'); return; }
+    if (!lanes || !lanes.length) { bar.classList.add('hidden'); laneBarMode = ''; return; }
+    if (laneBarMode !== 'lane') { laneBarMode = 'lane'; laneBarKey = ''; bar.classList.remove('hp'); }
     const n = Math.min(lanes.length, LANE_MAX);
     let key = '';
     for (let i = 0; i < n; i++) key += (lanes[i].valid ? '1' : '0') + (lanes[i].ind || []).join(',') + '|';
@@ -2685,6 +2699,157 @@
       bar.innerHTML = html;
     }
     bar.classList.remove('hidden');
+  }
+
+  /* ---------------- v46: 하이패스 차로 바 (전국 고속도로 톨게이트 1km 이내) ----------------
+     공공데이터포털 한국도로공사_영업소별 하이패스차로 운영현황 → tollgates/hipass.json
+     차로 코드: H=하이패스 · M=다차로하이패스 · F=화물차 하이패스 · G=일반 · X=미운영(표시 안 함) */
+  const HIPASS_SHOW_DIST = 1000; // 톨게이트 1km 앞부터 표시
+  const HIPASS_TOLL_DIST = 300;  // 300m 앞부터 통행료 표시
+
+  function loadHipass() {
+    if (S.hipassP) return S.hipassP;
+    S.hipassP = fetch('tollgates/hipass.json', { cache: 'force-cache' })
+      .then((r) => (r && r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d || !d.gates) return;
+        S.hipass = d;
+        const idx = { exact: {}, base: {} };
+        Object.keys(d.gates).forEach((name) => {
+          const full = name.toUpperCase().replace(/\s+/g, '');
+          idx.exact[full] = name;
+          const base = full.replace(/\([^)]*\)/g, '').replace(/_.*$/, '');
+          if (!base) return;
+          if (!(base in idx.base)) idx.base[base] = name;
+          else if (idx.base[base] !== name) idx.base[base] = null; // 동명이인(오포 등) → 추측하지 않음
+        });
+        S.hipassIdx = idx;
+        if (S.route && S.navActive) updateTurnCard();
+      })
+      .catch(() => null);
+    return S.hipassP;
+  }
+
+  function normTollKey(s) {
+    return String(s || '').toUpperCase().replace(/\s+/g, '')
+      .replace(/(영업소|요금소|톨게이트|나들목|개방식|TG|IC)/g, '');
+  }
+
+  function isTollManeuver(m) {
+    if (!m) return false;
+    const t = Number(m.kakaoType);
+    if (t === 84 || t === 85 || t === 300) return true;
+    const txt = String(m.kakaoName || '') + ' ' + String(m.kakaoGuidance || '') + ' ' + String(m.road || '');
+    if (/톨게이트|영업소|요금소/.test(txt)) return true;
+    return /(^|[\s(])TG($|[\s)])/i.test(txt);
+  }
+
+  // 카카오 guides 문맥으로 입구/출구 판정 (톨게이트 진입은 입구·출구 모두 type 84)
+  function tollDirection(m) {
+    const txt = String(m.kakaoGuidance || '') + ' ' + String(m.kakaoName || '') + ' ' + String(m.road || '');
+    if (/출구/.test(txt)) return '출구';
+    if (/입구/.test(txt)) return '입구';
+    const ms = (S.route && S.route.maneuvers) || [];
+    let i = -1;
+    for (let j = 0; j < ms.length; j++) if (ms[j] === m) { i = j; break; }
+    if (i < 0) return '';
+    const ON = [10, 11, 12, 45, 46, 47, 48, 49], OFF = [7, 8, 9, 42, 43, 44];
+    for (let j = i - 1; j >= 0 && j >= i - 2; j--) {
+      if (m.dist - ms[j].dist > 2000) break;
+      const t = Number(ms[j].kakaoType);
+      if (ON.indexOf(t) >= 0) return '입구';
+      if (t === 84 || t === 85 || t === 300) break;
+    }
+    for (let j = i + 1; j < ms.length && j <= i + 2; j++) {
+      if (ms[j].dist - m.dist > 4000) break;
+      const t = Number(ms[j].kakaoType);
+      if (OFF.indexOf(t) >= 0) return '출구';
+      if (t === 84 || t === 85 || t === 300) break;
+    }
+    return '';
+  }
+
+  // 가장 가까운 전방 톨게이트(1km 이내)
+  function findTollAhead() {
+    const ms = (S.route && S.route.maneuvers) || [];
+    for (let i = 0; i < ms.length; i++) {
+      const m = ms[i];
+      if (m.dist <= S.progress + 1.5) continue;
+      const d = m.dist - S.progress;
+      if (d > HIPASS_SHOW_DIST) break;
+      if (isTollManeuver(m)) return { m: m, d: d };
+    }
+    return null;
+  }
+
+  function hipassGatesFor(m) {
+    if (!S.hipass || !S.hipass.gates) return null;
+    const idx = S.hipassIdx || { exact: {}, base: {} };
+    const q = normTollKey(m.kakaoName);
+    if (!q) return null;
+    let name = idx.exact[q] || null;
+    if (!name && idx.base[q] !== undefined) name = idx.base[q];
+    if (!name) return null;
+    const gate = S.hipass.gates[name];
+    if (!gate) return null;
+    let dir = tollDirection(m);
+    let lanes = '';
+    if (dir) {
+      // 방향을 판정했으면 그 방향 차로만 사용 (없으면 추측하지 않음)
+      if (!gate[dir]) return null;
+      lanes = gate[dir];
+    } else {
+      // 방향을 정할 수 없을 때: 방향별 차로가 모두 같으면(또는 한 방향뿐이면) 표시, 다르면 추측하지 않음
+      const keys = Object.keys(gate);
+      if (keys.length === 1) { dir = keys[0]; lanes = gate[keys[0]]; }
+      else if (keys.length === 2 && gate[keys[0]] === gate[keys[1]]) { lanes = gate[keys[0]]; dir = ''; }
+      else return null;
+    }
+    return { name: name, dir: dir, lanes: lanes.replace(/X/g, '') };
+  }
+
+  function renderHipassBar(toll, d) {
+    const bar = $('laneBar');
+    if (!bar) return false;
+    const hit = hipassGatesFor(toll.m);
+    if (!hit || !hit.lanes) {
+      if (laneBarMode === 'hp') { bar.classList.add('hidden'); bar.classList.remove('hp'); laneBarMode = ''; hipassBarKey = ''; laneBarKey = ''; }
+      return false;
+    }
+    const dstr = fmtDistShort(d);
+    const fare = (d <= HIPASS_TOLL_DIST && S.route && S.route.toll > 0) ? ('통행료 ' + Number(S.route.toll).toLocaleString('ko-KR') + '원') : '';
+    const key = hit.name + '|' + hit.dir + '|' + hit.lanes + '|' + dstr + '|' + fare;
+    if (key !== hipassBarKey) {
+      hipassBarKey = key;
+      const dispName = (String(toll.m.kakaoName || '').trim() || (hit.name + 'TG'));
+      const codes = hit.lanes.split('');
+      let lanesHtml = '';
+      for (let i = 0; i < codes.length; i++) {
+        const c = codes[i];
+        if (c === 'H') lanesHtml += '<div class="hp-lane h"><b>Hi</b></div>';
+        else if (c === 'M') lanesHtml += '<div class="hp-lane h"><b>Hi</b><i>다차로</i></div>';
+        else if (c === 'F') lanesHtml += '<div class="hp-lane h f"><b>Hi</b><i>화물</i></div>';
+        else if (c === 'G') lanesHtml += '<div class="hp-lane g"><b>일반</b></div>';
+      }
+      bar.innerHTML = '<div class="hp-head"><span class="hp-title"><b>' + esc(dispName) + '</b> 하이패스 차로' + (hit.dir ? ' (' + esc(hit.dir) + ')' : '') + '</span>' +
+        '<span class="hp-meta"><span class="hp-dist">' + esc(dstr) + '</span>' + (fare ? '<span class="hp-toll">' + esc(fare) + '</span>' : '') + '</span></div>' +
+        '<div class="hp-row">' + lanesHtml + '</div>';
+    }
+    bar.classList.add('hp');
+    bar.classList.remove('hidden');
+    if (laneBarMode !== 'hp') { laneBarMode = 'hp'; laneBarKey = ''; }
+    return true;
+  }
+
+  function updateHipassBar() {
+    if (!S.route || !S.navActive) return false;
+    if (!S.hipass && !S.hipassP) loadHipass();
+    const toll = findTollAhead();
+    if (!toll) {
+      if (laneBarMode === 'hp') { const bar = $('laneBar'); if (bar) { bar.classList.add('hidden'); bar.classList.remove('hp'); } laneBarMode = ''; hipassBarKey = ''; laneBarKey = ''; }
+      return false;
+    }
+    return renderHipassBar(toll, toll.d);
   }
 
   // 현재 도로명 (경로 step 이름 우선, 없으면 Photon 역지오코딩)
@@ -2749,6 +2914,7 @@
       $('turnDistUnit').textContent = 'm';
       $('turnSvg').innerHTML = buildTurnSvg(null, { kind: 'arrive' }, 0, []);
       $('turnList').innerHTML = '<div class="tl-row tl-turn"><div class="tl-txt"><b>도착</b><span>목적지</span></div></div>';
+      $('tcBody').classList.add('hidden');
       updateRoadPill();
       if (!S.ann.arrived) { S.ann.arrived = true; playClip('arrive'); }
       return;
@@ -2806,10 +2972,32 @@
       $('turnDistNum').textContent = d < 10 ? '0' : String(Math.round(d / 10) * 10);
       $('turnDistUnit').textContent = 'm';
     }
-    $('turnSvg').innerHTML = buildTurnSvg(next, desc, d, shown);
-    $('turnList').innerHTML = buildTurnList(next, desc, d, k, shown);
-    // 차선 안내: 다음 회전 지점에 실제 OSRM lanes 데이터가 있고 500m 안일 때만 표시
-    renderLaneBar(next.lanes && next.lanes.length && desc.kind !== 'arrive' && d > 1 && d <= LANE_SHOW_DIST ? next.lanes : null);
+    // v46: 아래 박스(.tc-body) — ① 100m 이내 같은 방향 N번째 블록 교차로가 있으면 교차로 다이어그램,
+    //      ② 없으면 그 다음 방향(afterNext) 미리보기, ③ 둘 다 없으면 숨김
+    const body = $('tcBody');
+    if (shown.length > 0) {
+      $('turnSvg').innerHTML = buildTurnSvg(next, desc, d, shown);
+      $('turnList').innerHTML = buildTurnList(next, desc, d, k, shown);
+      body.classList.remove('hidden');
+    } else {
+      const ms = S.route.maneuvers || [];
+      let ai = -1;
+      for (let i = 0; i < ms.length; i++) if (ms[i] === next) { ai = i; break; }
+      const afterNext = ai >= 0 && ai + 1 < ms.length ? ms[ai + 1] : null;
+      if (afterNext) {
+        const aDesc = describeManeuver(afterNext);
+        const aD = Math.max(0, afterNext.dist - next.dist);
+        $('turnSvg').innerHTML = buildTurnSvg(afterNext, aDesc, aD, []);
+        $('turnList').innerHTML = buildTurnList(afterNext, aDesc, aD, 0, []);
+        body.classList.remove('hidden');
+      } else {
+        body.classList.add('hidden');
+      }
+    }
+    // v46: 톨게이트 1km 이내면 하이패스 차로 바 우선 · 아니면 회전 차선 안내(OSRM lanes · 500m 이내)
+    if (!updateHipassBar()) {
+      renderLaneBar(next.lanes && next.lanes.length && desc.kind !== 'arrive' && d > 1 && d <= LANE_SHOW_DIST ? next.lanes : null);
+    }
     updateRoadPill();
     // 음성: 500m / 150m 사전 안내 · 80m 임박("잠시 후 …") — v37: "잠시 후" 멘트는 교차로 80m 이내에서만(시내 3~5초 전)
     // v40: 갈림길 30m 직전 재안내 제거 — 갈림길·일반 회전 모두 500/150/80 (next.idx:th 키로 중복 재생 방지)
@@ -3085,6 +3273,7 @@
   function recenterNow() {
     S.follow = true;
     S.userZoom = null;
+    S.overview = false; // v46: 주행 확대 뷰 복귀 → 지도 카메라 마커 다시 표시
     updateRecenter();
     if (!S.map || S.mapFailed) return;
     followStopAnim();
@@ -3096,6 +3285,7 @@
       rotateMapTo(0);
       mapSetViewFocus(S.pos.lat, S.pos.lng, Math.max(S.map.getZoom(), 15));
     }
+    drawCorridorMarkers(); renderMapCameras();
   }
 
   /* ---------------- 위치 반영 (GPS / 시뮬 공용) ---------------- */
@@ -3115,7 +3305,7 @@
     if (heading != null && !isNaN(heading)) S.pos.heading = heading;
     S.pos.lat = lat; S.pos.lng = lng; S.pos.speed = speedKmh;
     const onRoute = !!(S.route && S.navActive);
-    const followDriving = !!(onRoute && S.follow && !opts.noCenter);
+    const followDriving = !!(onRoute && S.follow && !opts.noCenter && !S.overview);
     // 추종 주행 중에는 부드러운 보간 애니메이션(followSmoothTo)이 마커를 (50%, 78%)에 고정한 채 지도를 움직인다
     if (!followDriving) updatePosMarker(lat, lng, S.pos.heading);
     updateHudSpeed(speedKmh);
@@ -3214,6 +3404,7 @@
     S.navActive = true;
     S.follow = true;
     S.userZoom = null;
+    S.overview = false;
     updateRecenter();
     $('simBar').classList.remove('hidden');
     updateSimTexts();
@@ -3521,6 +3712,7 @@
     followStopAnim();
     rotStop();
     S.navActive = false;
+    S.overview = false;
     S.destination = null;
     S.route = null;
     S.progress = 0;
@@ -4973,7 +5165,8 @@
       computeRoute(S.destination, { lat: S.pos.lat, lng: S.pos.lng });
     });
     $('btnFit').addEventListener('click', () => {
-      if (S.route) fitRoute(S.route); else toast('표시할 경로가 없습니다');
+      if (S.route) { fitRoute(S.route); S.overview = true; S.follow = false; updateRecenter(); drawCorridorMarkers(); renderMapCameras(); }
+      else toast('표시할 경로가 없습니다');
     });
     $('btnStop').addEventListener('click', stopNav);
 
@@ -5086,6 +5279,7 @@
     updateStatusLine();
     updateRecenter();
     loadIndex();
+    loadHipass();
     startGeo();
     if (hasUrlDest()) {
       $('startSearch').classList.add('hidden');
