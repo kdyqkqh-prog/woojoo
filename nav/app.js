@@ -943,10 +943,10 @@
       ');out center 40;';
   }
 
-  function scoreShopCandidate(name, dist, kind, prefer) {
+  function scoreShopCandidate(name, dist, kind, prefer, maxDist) {
     if (!name || name.length > 22) return null;
     if (SHOP_BAD_NAME.test(name)) return null;
-    if (dist > 48) return null;
+    if (dist > (maxDist || 48)) return null;
     return { name: name, dist: Math.round(dist), kind: kind, score: dist + (prefer ? 0 : 28) };
   }
 
@@ -962,7 +962,7 @@
       const dist = hav(lat, lng, plat, plon);
       const prefer = !!t.shop || !!t.craft || SHOP_PREFER_AMENITY.has(am);
       const kind = t.shop ? 'shop=' + t.shop : (am ? 'amenity=' + am : (t.office ? 'office=' + t.office : (t.craft ? 'craft=' + t.craft : '')));
-      const cand = scoreShopCandidate((t.name || '').trim(), dist, kind, prefer);
+      const cand = scoreShopCandidate((t.name || '').trim(), dist, kind, prefer, 48);
       if (cand && (!best || cand.score < best.score)) best = cand;
     }
     return best ? { name: best.name, dist: best.dist, kind: best.kind } : null;
@@ -980,14 +980,14 @@
       if (key === 'amenity' && SHOP_SKIP_AMENITY.has(p.osm_value || '')) continue;
       const dist = hav(lat, lng, c[1], c[0]);
       const prefer = key === 'shop' || key === 'craft' || SHOP_PREFER_AMENITY.has(p.osm_value || '');
-      const cand = scoreShopCandidate(String(p.name || '').trim(), dist, key + '=' + (p.osm_value || ''), prefer);
+      const cand = scoreShopCandidate(String(p.name || '').trim(), dist, key + '=' + (p.osm_value || ''), prefer, 60);
       if (cand && (!best || cand.score < best.score)) best = cand;
     }
     return best ? { name: best.name, dist: best.dist, kind: best.kind } : null;
   }
 
   async function photonShop(lat, lng) {
-    const u = 'https://photon.komoot.io/reverse?lat=' + lat.toFixed(6) + '&lon=' + lng.toFixed(6) + '&limit=5';
+    const u = 'https://photon.komoot.io/reverse?lat=' + lat.toFixed(6) + '&lon=' + lng.toFixed(6) + '&limit=15';
     const d = await fetchWithTimeout(u, {}, 4000);
     return pickShopFromPhoton((d && d.features) || [], lat, lng);
   }
@@ -1001,14 +1001,14 @@
       if (S.shopNet.ovFail < 2) {
         const q = encodeURIComponent(overpassQuery(lat, lng));
         try {
-          const d = await fetchWithTimeout(OVERPASS_URL + '?data=' + q, {}, 6000);
+          const d = await fetchWithTimeout(OVERPASS_URL + '?data=' + q, {}, 7000);
           S.shopNet.ovFail = 0;
           shop = pickShopFromOverpass((d && d.elements) || [], lat, lng);
         } catch (e) {
           S.shopNet.ovFail++;
           if (S.shopNet.ovFail < 2) {
             try {
-              const d2 = await fetchWithTimeout(OVERPASS_FALLBACK + '?data=' + q, {}, 6000);
+              const d2 = await fetchWithTimeout(OVERPASS_FALLBACK + '?data=' + q, {}, 5000);
               shop = pickShopFromOverpass((d2 && d2.elements) || [], lat, lng);
               S.shopNet.ovFail = 0;
             } catch (e2) { /* 조용히 무시 */ }
