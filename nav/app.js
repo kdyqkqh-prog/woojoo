@@ -25,7 +25,7 @@
   const S = {
     map: null, naverReady: false, mapFailed: false, mapErrorMsg: '', tilesLoaded: false,
     trafficLayer: null, trafficOn: false, infoWin: null,
-    routeCase: null, routeLine: null, routePassed: null,
+    routeCase: null, routeLine: null, routePassed: null, routePassedCase: null, routeLL: null,
     arrowCls: null, arrowOverlay: null, arrowNodes: [], arrowItems: [],
     arrowZoom: -1, arrowProg: -1, arrowSpacing: 0, arrowMinAhead: 0, arrowRoute: null, arrowZoomTimer: null,
     posMarker: null, destMarker: null,
@@ -796,25 +796,32 @@
   function drawRoute(route) {
     if (S.routeCase) { try { S.routeCase.setMap(null); } catch (e) { /* noop */ } S.routeCase = null; }
     if (S.routeLine) { try { S.routeLine.setMap(null); } catch (e) { /* noop */ } S.routeLine = null; }
+    if (S.routePassedCase) { try { S.routePassedCase.setMap(null); } catch (e) { /* noop */ } S.routePassedCase = null; }
     if (S.routePassed) { try { S.routePassed.setMap(null); } catch (e) { /* noop */ } S.routePassed = null; }
+    S.routeLL = null;
     S.progDrawn = -1;
     S.arrowRoute = null;
     if (!S.map || S.mapFailed || !window.naver || !naver.maps) return;
     const rc = routeColors();
     try {
       const path = route.line.map((p) => toLatLng(p[0], p[1]));
-      // 굵고 선명한 경로선: 흰 외곽선 18px + 네비 블루 본선 14px, 지나간 구간은 차콜 회색 #3b4252
+      S.routeLL = path;
+      // 굵고 선명한 경로선: 흰 외곽선 22px + 네비 블루 본선 18px, 지나간 구간은 얇은 회색 외곽 + 반투명 흰색 선
       S.routeCase = new naver.maps.Polyline({
-        map: S.map, path: path, strokeColor: rc['case'], strokeWeight: 18, strokeOpacity: 0.98,
+        map: S.map, path: path, strokeColor: rc['case'], strokeWeight: 22, strokeOpacity: 0.98,
         strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 10
       });
       S.routeLine = new naver.maps.Polyline({
-        map: S.map, path: path, strokeColor: rc.line, strokeWeight: 14, strokeOpacity: 1,
+        map: S.map, path: path, strokeColor: rc.line, strokeWeight: 18, strokeOpacity: 1,
         strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 11
       });
-      S.routePassed = new naver.maps.Polyline({
-        map: S.map, path: [], strokeColor: '#3b4252', strokeWeight: 14, strokeOpacity: 1,
+      S.routePassedCase = new naver.maps.Polyline({
+        map: S.map, path: [], strokeColor: '#64748b', strokeWeight: 22, strokeOpacity: 0.28,
         strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 12
+      });
+      S.routePassed = new naver.maps.Polyline({
+        map: S.map, path: [], strokeColor: '#ffffff', strokeWeight: 18, strokeOpacity: 0.7,
+        strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 13
       });
     } catch (e) { console.warn('drawRoute failed', e); }
     updateRouteProgress();
@@ -825,35 +832,47 @@
     return { line: '#0066ff', 'case': '#ffffff' };
   }
 
-  // 지나간 경로 구간(#3b4252)을 현재 진행 지점까지 채운다.
+  // 지나간 경로 구간(반투명 흰색)을 현재 진행 지점까지 채우고, 앞으로 갈 파란 본선은 남은 구간만 남긴다.
   function updateRouteProgress() {
     if (!S.route) return;
     const prog = clamp(S.progress, 0, S.route.totalDist);
     if (S.progDrawn === prog) return;
     S.progDrawn = prog;
-    if (S.routePassed) {
-      if (prog < 1) { try { S.routePassed.setPath([]); } catch (e) { /* noop */ } }
-      else {
-        const line = S.route.line, cum = S.route.cum;
-        let lo = 0, hi = cum.length - 1;
-        while (lo < hi - 1) {
-          const mid = (lo + hi) >> 1;
-          if (cum[mid] <= prog) lo = mid; else hi = mid;
-        }
-        const pts = line.slice(0, lo + 1);
-        const a = line[lo], b = line[hi];
-        const seg = cum[hi] - cum[lo];
-        const t = seg > 0 ? clamp((prog - cum[lo]) / seg, 0, 1) : 0;
-        pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-        try { S.routePassed.setPath(pts.map((p) => toLatLng(p[0], p[1]))); } catch (e) { /* noop */ }
+    const ll = S.routeLL;
+    if (!ll) { updateRouteArrows(); return; }
+    if (prog < 1) {
+      try {
+        if (S.routePassed) S.routePassed.setPath([]);
+        if (S.routePassedCase) S.routePassedCase.setPath([]);
+        if (S.routeCase) S.routeCase.setPath(ll);
+        if (S.routeLine) S.routeLine.setPath(ll);
+      } catch (e) { /* noop */ }
+    } else {
+      const line = S.route.line, cum = S.route.cum;
+      let lo = 0, hi = cum.length - 1;
+      while (lo < hi - 1) {
+        const mid = (lo + hi) >> 1;
+        if (cum[mid] <= prog) lo = mid; else hi = mid;
       }
+      const a = line[lo], b = line[hi];
+      const seg = cum[hi] - cum[lo];
+      const t = seg > 0 ? clamp((prog - cum[lo]) / seg, 0, 1) : 0;
+      const tip = toLatLng(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+      const passed = ll.slice(0, lo + 1).concat([tip]);
+      const remain = [tip].concat(ll.slice(hi));
+      try {
+        if (S.routePassed) S.routePassed.setPath(passed);
+        if (S.routePassedCase) S.routePassedCase.setPath(passed);
+        if (S.routeCase) S.routeCase.setPath(remain);
+        if (S.routeLine) S.routeLine.setPath(remain);
+      } catch (e) { /* noop */ }
     }
     updateRouteArrows();
   }
 
   /* ---------------- 앞으로 갈 파란 경로선 위 진행 방향 화살표 ---------------- */
   // 앞으로 갈 파란선(#0066ff) 위에만 작은 흰색 화살촉을 화면 픽셀 기준 일정 간격(≈66px: 줌 18·위도 35.3에서 약 32m)으로 얹는다.
-  // 지나간 차콜 구간(#3b4252)에는 표시하지 않고, 화면 밖 화살표는 숨긴다. DOM 노드는 최대 40개만 만들어 재사용.
+  // 지나간 구간(반투명 흰색)에는 표시하지 않고, 화면 밖 화살표는 숨긴다. DOM 노드는 최대 40개만 만들어 재사용.
   const ARROW_MAX = 40;
   const ARROW_SPACING_PX = 66;
   const ARROW_MIN_AHEAD_PX = 36;
@@ -2124,7 +2143,9 @@
     laneBarKey = '';
     if (S.routeCase) { try { S.routeCase.setMap(null); } catch (e) { /* noop */ } S.routeCase = null; }
     if (S.routeLine) { try { S.routeLine.setMap(null); } catch (e) { /* noop */ } S.routeLine = null; }
+    if (S.routePassedCase) { try { S.routePassedCase.setMap(null); } catch (e) { /* noop */ } S.routePassedCase = null; }
     if (S.routePassed) { try { S.routePassed.setMap(null); } catch (e) { /* noop */ } S.routePassed = null; }
+    S.routeLL = null;
     if (S.destMarker) { try { S.destMarker.setMap(null); } catch (e) { /* noop */ } S.destMarker = null; }
     if (S.infoWin) { try { S.infoWin.close(); } catch (e) { /* noop */ } }
     $('camWarn').classList.add('hidden');
