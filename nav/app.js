@@ -49,6 +49,11 @@
     } catch (e) { return 100; }
   }
   const GRID = 0.2;
+  // v47: 어린이보호구역 (schoolzones/, 0.2° 격자 타일) — 법령 기본 반경 300m · 경로 좌우 120m 이내 매칭
+  const SZ_GRID = 0.2;
+  const SZ_RADIUS = 300;
+  const SZ_SHOW_BEFORE = 200;
+  const SZ_CORRIDOR = 120;
   const R_EARTH = 6371000;
   const NAV_BASE = location.origin + location.pathname.replace(/index\.html$/, '');
   const OSRM_PRIMARY = 'https://router.project-osrm.org/route/v1/driving/';
@@ -99,7 +104,9 @@
     // 🚗 실시간 카카오모빌리티 길찾기 (v39 · 키는 이 기기 localStorage에만 저장)
     km: { key: '' }, routeSource: '',
     // 🛣️ v46: 전국 고속도로 하이패스 차로 (tollgates/hipass.json · 정적 데이터)
-    hipass: null, hipassP: null, hipassIdx: null
+    hipass: null, hipassP: null, hipassIdx: null,
+    // 🚸 v47: 전국 어린이보호구역 (schoolzones/*.json · 0.2° 격자 타일) + 경로 위 노란 구간선
+    szIndex: null, szTiles: new Map(), szTilePromises: new Map(), szLoaded: 0, szLines: []
   };
 
   /* ---------------- 유틸 ---------------- */
@@ -727,9 +734,7 @@
       html = '<div class="cam-ico"><div class="cam-dot"></div></div>';
     } else {
       const cls = ['cam-badge', 't' + t];
-      // v46: 어린이 보호구역(제한속도 30 또는 이름에 어린이/school) = 노란 원 · 구간단속(t2) = 보라 · 그 외 = 빨강
-      const isSchool = t !== 2 && lim > 0 && (lim === 30 || /어린이|school/i.test(String(c[5] || '')));
-      if (isSchool) cls.push('school');
+      // v47: 어린이보호구역 안 단속카메라(30km/h·어린이/school)도 빨간 원 · 구간단속(t2) = 보라 · 그 외 = 빨강
       if (small) cls.push('small');
       if (inRoute) cls.push('inroute');
       let txt;
@@ -1446,17 +1451,17 @@
      테슬라 리눅스 크로미움은 ↰ ↱ ↖ ↗ ↶ ◎ 같은 유니코드 화살표를 빈 네모(□ tofu)로 그린다.
      IMG_2892 실차 사진에서 210m 왼쪽 파란 □ 사고의 원인 → 전부 인라인 SVG 로 교체. */
   const TURN_ARROW_SVG = {
-    straight: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5"/></svg>',
-    left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 21 V12 Q15.5 7 10.5 7 H5"/><path d="M9 3 L5 7 L9 11"/></svg>',
-    right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 21 V12 Q8.5 7 13.5 7 H19"/><path d="M15 3 L19 7 L15 11"/></svg>',
-    slight_left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21 V15.5 L7 6.5"/><path d="M7 12 V6.5 H12.5"/></svg>',
-    slight_right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21 V15.5 L17 6.5"/><path d="M11.5 6.5 H17 V12"/></svg>',
-    uturn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21 V10 Q8 4.5 12 4.5 Q16 4.5 16 10 V17"/><path d="M12 13.5 L16 17.5 L20 13.5"/></svg>',
-    roundabout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19.2 12 A7.2 7.2 0 1 1 14.4 5"/><path d="M11.4 1.9 L14.4 5 L11.4 8.1"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>',
+    straight: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5"/></svg>',
+    left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 21 V12 Q15.5 7 10.5 7 H5"/><path d="M9 3 L5 7 L9 11"/></svg>',
+    right: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 21 V12 Q8.5 7 13.5 7 H19"/><path d="M15 3 L19 7 L15 11"/></svg>',
+    slight_left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21 V15.5 L7 6.5"/><path d="M7 12 V6.5 H12.5"/></svg>',
+    slight_right: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21 V15.5 L17 6.5"/><path d="M11.5 6.5 H17 V12"/></svg>',
+    uturn: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21 V10 Q8 4.5 12 4.5 Q16 4.5 16 10 V17"/><path d="M12 13.5 L16 17.5 L20 13.5"/></svg>',
+    roundabout: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19.2 12 A7.2 7.2 0 1 1 14.4 5"/><path d="M11.4 1.9 L14.4 5 L11.4 8.1"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>',
     // v39: Y자 갈림길 전용 — 진행할 가지는 진하게 + 화살촉, 반대 가지는 흐리게
-    fork_right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V15 Q12 12 9.5 10 L5 5.5" opacity=".3"/><path d="M12 21 V15 Q12 12 14.5 10 L19 5.5"/><path d="M13.9 5.2 L19.5 4.5 L18.8 10.1"/></svg>',
-    fork_left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V15 Q12 12 14.5 10 L19 5.5" opacity=".3"/><path d="M12 21 V15 Q12 12 9.5 10 L5 5.5"/><path d="M10.1 5.2 L4.5 4.5 L5.2 10.1"/></svg>',
-    arrive: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none"/></svg>'
+    fork_right: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V15 Q12 12 9.5 10 L5 5.5" opacity=".3"/><path d="M12 21 V15 Q12 12 14.5 10 L19 5.5"/><path d="M13.9 5.2 L19.5 4.5 L18.8 10.1"/></svg>',
+    fork_left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V15 Q12 12 14.5 10 L19 5.5" opacity=".3"/><path d="M12 21 V15 Q12 12 9.5 10 L5 5.5"/><path d="M10.1 5.2 L4.5 4.5 L5.2 10.1"/></svg>',
+    arrive: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none"/></svg>'
   };
   function setTurnArrow(key) {
     const el = $('turnArrow');
@@ -1647,7 +1652,7 @@
       line: line, cum: cum, totalDist: cum[cum.length - 1], duration: r.duration,
       startRoad: (steps[0] && steps[0].name || '').trim(),
       maneuvers: maneuvers, bbox: { minLat: minLat, maxLat: maxLat, minLng: minLng, maxLng: maxLng },
-      corridor: [], warnCams: []
+      corridor: [], warnCams: [], szZones: []
     };
   }
 
@@ -1918,7 +1923,7 @@
       startRoad: String((firstRoads[0] && firstRoads[0].name) || '').trim(),
       maneuvers: maneuvers,
       bbox: { minLat: minLat, maxLat: maxLat, minLng: minLng, maxLng: maxLng },
-      corridor: [], warnCams: [],
+      corridor: [], warnCams: [], szZones: [],
       routeSource: 'kakao'
     };
   }
@@ -2002,6 +2007,7 @@
       }
       setStatus('경로 완료 · 경로 주변 카메라 불러오는 중…');
       loadRouteCameras(route);
+      loadRouteSchoolZones(route);
       prefetchShops(route);
       closeDrawer();
       closeParkPanel();
@@ -2024,6 +2030,7 @@
   }
 
   function drawRoute(route) {
+    clearSchoolZoneLines();
     if (S.routeCase) { try { S.routeCase.setMap(null); } catch (e) { /* noop */ } S.routeCase = null; }
     if (S.routeLine) { try { S.routeLine.setMap(null); } catch (e) { /* noop */ } S.routeLine = null; }
     if (S.routePassedCase) { try { S.routePassedCase.setMap(null); } catch (e) { /* noop */ } S.routePassedCase = null; }
@@ -2341,6 +2348,211 @@
     drawCorridorMarkers();
     updateCameraHud(S.sim.on ? S.sim.speed : S.pos.speed);
     if (S.route === route) updateStatusLine();
+  }
+
+  /* ---------------- 🚸 v47: 전국 어린이보호구역 (schoolzones/) ----------------
+     공공데이터포털 전국어린이보호구역표준데이터 → schoolzones/{lat}_{lng}.json ([lat,lng,"시설명","종류"])
+     경로 좌우 120m 이내 시설을 반경 300m + 가장 가까운 교차로(블록 경계) 컷으로 [startDist, endDist] 산출 */
+  function szTileKeyOf(lat, lng) { return Math.floor(lat / SZ_GRID) + '_' + Math.floor(lng / SZ_GRID); }
+  function szTileKeysForBox(minLat, maxLat, minLng, maxLng) {
+    const keys = [];
+    if (!S.szIndex || !S.szIndex.tiles) return keys;
+    const a0 = Math.floor(minLat / SZ_GRID), a1 = Math.floor(maxLat / SZ_GRID);
+    const b0 = Math.floor(minLng / SZ_GRID), b1 = Math.floor(maxLng / SZ_GRID);
+    for (let a = a0; a <= a1; a++) {
+      for (let b = b0; b <= b1; b++) {
+        const k = a + '_' + b;
+        if (S.szIndex.tiles[k]) keys.push(k);
+      }
+    }
+    return keys;
+  }
+  function ensureSzTile(key) {
+    if (S.szTiles.has(key)) return Promise.resolve(S.szTiles.get(key));
+    if (S.szTilePromises.has(key)) return S.szTilePromises.get(key);
+    const p = fetch('schoolzones/' + key + '.json', { cache: 'force-cache' })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((arr) => {
+        S.szTiles.set(key, arr);
+        S.szLoaded += arr.length;
+        return arr;
+      })
+      .catch(() => [])
+      .finally(() => { S.szTilePromises.delete(key); });
+    S.szTilePromises.set(key, p);
+    return p;
+  }
+  async function loadSzIndex() {
+    try {
+      const r = await fetch('schoolzones/index.json', { cache: 'no-cache' });
+      if (!r || !r.ok) throw new Error('HTTP ' + (r && r.status));
+      S.szIndex = await r.json();
+      if (S.route) loadRouteSchoolZones(S.route);
+      updateStatusLine();
+      renderInfo();
+    } catch (e) {
+      console.warn('schoolzone index load failed', e);
+    }
+  }
+
+  // 경로 위 블록(교차로) 경계 후보: maneuvers(회전·분기·직진 결정점) + junctions(다른 길로 빠질 수 있는 교차로)
+  function schoolZoneBlockCuts(route) {
+    const cuts = [];
+    const ms = route.maneuvers || [];
+    for (let i = 0; i < ms.length; i++) {
+      const m = ms[i];
+      if (!m) continue;
+      if (m.type === 'arrive') continue;
+      if (typeof m.dist === 'number' && m.dist > 0) cuts.push(m.dist);
+      const js = m.junctions || [];
+      for (let j = 0; j < js.length; j++) {
+        if (typeof js[j].dist === 'number' && js[j].dist > 0) cuts.push(js[j].dist);
+      }
+    }
+    cuts.sort((a, b) => a - b);
+    const out = [];
+    for (let i = 0; i < cuts.length; i++) {
+      if (!out.length || cuts[i] - out[out.length - 1] > 2) out.push(cuts[i]);
+    }
+    return out;
+  }
+
+  // 시설 좌표 목록 → 보호구역 구간 [start, end] (반경 300m + 가장 가까운 블록 경계까지 컷 + 30m 이내 병합)
+  function buildSchoolZones(route, facilities) {
+    const segIdx = buildSegIndex(route.line);
+    const cuts = schoolZoneBlockCuts(route);
+    const total = route.totalDist;
+    const raw = [];
+    for (let i = 0; i < facilities.length; i++) {
+      const f = facilities[i];
+      if (!f || !isFinite(f.lat) || !isFinite(f.lng)) continue;
+      const p = projectToLine(f.lat, f.lng, route.line, route.cum, segIdx);
+      if (p.lateral > SZ_CORRIDOR) continue;
+      const c = p.dist;
+      const baseS = Math.max(0, c - SZ_RADIUS), baseE = Math.min(total, c + SZ_RADIUS);
+      let s = baseS, e = baseE;
+      // centerDist 이전에서 가장 가까운 교차로가 반경 안쪽이면 그 교차로가 시작
+      for (let j = cuts.length - 1; j >= 0; j--) {
+        const d = cuts[j];
+        if (d < c - 0.5) { if (d >= baseS) s = d; break; }
+      }
+      // centerDist 이후에서 가장 가까운 교차로가 반경 안쪽이면 그 교차로가 종점
+      for (let j = 0; j < cuts.length; j++) {
+        const d = cuts[j];
+        if (d > c + 0.5) { if (d <= baseE) e = d; break; }
+      }
+      if (!(e > s + 1)) continue;
+      raw.push({ start: s, end: e, center: c, name: f.name || '어린이보호구역', kind: f.kind || '', lat: f.lat, lng: f.lng });
+    }
+    raw.sort((a, b) => a.start - b.start || a.end - b.end);
+    const zones = [];
+    for (let i = 0; i < raw.length; i++) {
+      const z = raw[i];
+      const last = zones[zones.length - 1];
+      if (last && z.start <= last.end + 30) {
+        if (z.end > last.end) last.end = z.end;
+        if (last.names.length < 6) last.names.push(z.name);
+        continue;
+      }
+      zones.push({ start: z.start, end: z.end, names: [z.name], kind: z.kind });
+    }
+    return zones;
+  }
+
+  function clearSchoolZoneLines() {
+    for (let i = 0; i < S.szLines.length; i++) {
+      try { S.szLines[i].setMap(null); } catch (e) { /* noop */ }
+    }
+    S.szLines = [];
+  }
+
+  // 경로상 [start, end] 구간을 노란 길로 색칠 (파란 본선 바로 아래 zIndex 10.5 · 굵기 26 · 투명도 0.72)
+  function drawSchoolZoneLines(route) {
+    clearSchoolZoneLines();
+    if (!S.map || S.mapFailed || !window.naver || !naver.maps || !route || !route.szZones || !route.szZones.length) return;
+    try {
+      const line = route.line, cum = route.cum;
+      for (let zi = 0; zi < route.szZones.length; zi++) {
+        const z = route.szZones[zi];
+        const a = Math.max(0, z.start), b = Math.min(route.totalDist, z.end);
+        if (!(b > a)) continue;
+        const pts = [pointAtDist(route, a)];
+        for (let i = 0; i < line.length; i++) {
+          if (cum[i] > a && cum[i] < b) pts.push({ lat: line[i][0], lng: line[i][1] });
+        }
+        pts.push(pointAtDist(route, b));
+        const path = pts.map((p) => toLatLng(p.lat, p.lng));
+        const pl = new naver.maps.Polyline({
+          map: S.map, path: path, strokeColor: '#facc15', strokeWeight: 26, strokeOpacity: 0.72,
+          strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 10.5
+        });
+        S.szLines.push(pl);
+      }
+    } catch (e) { console.warn('drawSchoolZoneLines failed', e); }
+  }
+
+  async function loadRouteSchoolZones(route) {
+    if (!S.szIndex) return;
+    const bb = route.bbox;
+    const keys = szTileKeysForBox(bb.minLat - 0.003, bb.maxLat + 0.003, bb.minLng - 0.003, bb.maxLng + 0.003);
+    for (let i = 0; i < keys.length; i += 6) {
+      await Promise.all(keys.slice(i, i + 6).map(ensureSzTile));
+    }
+    if (S.route !== route) return;
+    const facs = [];
+    for (let k = 0; k < keys.length; k++) {
+      const arr = S.szTiles.get(keys[k]);
+      if (!arr) continue;
+      for (let i = 0; i < arr.length; i++) {
+        const a = arr[i];
+        facs.push({ lat: a[0], lng: a[1], name: a[2], kind: a[3] });
+      }
+    }
+    route.szZones = buildSchoolZones(route, facs);
+    route.szFacilityCount = facs.length;
+    drawSchoolZoneLines(route);
+    if (S.route === route) { updateSchoolZoneHud(S.progress); updateStatusLine(); }
+  }
+
+  function fmtSzDist(m) {
+    m = Math.max(0, m);
+    if (m >= 1000) return (m / 1000).toFixed(1) + 'km';
+    return Math.max(0, Math.round(m / 10) * 10) + 'm';
+  }
+
+  function findSchoolZone(prog) {
+    const zs = S.route && S.route.szZones;
+    if (!zs || !zs.length) return null;
+    for (let i = 0; i < zs.length; i++) {
+      const z = zs[i];
+      if (prog > z.end) continue;
+      if (prog < z.start - SZ_SHOW_BEFORE) continue;
+      if (prog < z.start) return { zone: z, inside: false, dist: z.start - prog };
+      return { zone: z, inside: true, dist: Math.max(0, z.end - prog) };
+    }
+    return null;
+  }
+
+  // 어린이보호구역 배지: 진입 200m 전 ~ 종점까지 거리/단계 표시 후 자동 숨김
+  function updateSchoolZoneHud(prog) {
+    const el = $('schoolZoneWarn');
+    if (!el) return;
+    if (!S.navActive || !S.route) {
+      el.classList.add('hidden');
+      el.classList.remove('inside');
+      return;
+    }
+    const hit = findSchoolZone(typeof prog === 'number' ? prog : S.progress);
+    if (!hit) {
+      el.classList.add('hidden');
+      el.classList.remove('inside');
+      return;
+    }
+    $('szDist').textContent = fmtSzDist(hit.dist);
+    $('szPhase').textContent = hit.inside ? '종점' : '전';
+    el.classList.toggle('inside', hit.inside);
+    el.title = hit.zone.names.join(' · ') + ' 어린이보호구역';
+    el.classList.remove('hidden');
   }
 
   /* ---------------- 코너 1층 상가명 (카카오 categorySearch → Overpass / Photon 폴백) ---------------- */
@@ -3153,6 +3365,8 @@
   }
 
   function updateCameraHud(speedKmh) {
+    // v47: 단속카메라 유무와 무관하게 어린이보호구역 배지도 함께 갱신
+    updateSchoolZoneHud(S.progress);
     const warn = $('camWarn');
     if (!S.navActive || !S.route) {
       warn.classList.add('hidden');
@@ -3426,6 +3640,8 @@
       setOverspeed(false);
       setSpeedLimitBadge(null);
       $('camWarn').classList.add('hidden');
+      $('schoolZoneWarn').classList.add('hidden');
+      $('schoolZoneWarn').classList.remove('inside');
     }
     updateBottomBar();
   }
@@ -3721,6 +3937,7 @@
     S.shopToken++;
     S.ann = { man: new Set(), cam: new Set(), over: new Set(), camPass: new Set(), camWatched: null, arrived: false };
     clearRouteArrows();
+    clearSchoolZoneLines();
     hideLaneBar();
     laneBarKey = '';
     if (S.routeCase) { try { S.routeCase.setMap(null); } catch (e) { /* noop */ } S.routeCase = null; }
@@ -3732,6 +3949,8 @@
     if (S.infoWin) { try { S.infoWin.close(); } catch (e) { /* noop */ } }
     $('camWarn').classList.add('hidden');
     $('camWarn').classList.remove('over', 'section');
+    $('schoolZoneWarn').classList.add('hidden');
+    $('schoolZoneWarn').classList.remove('inside');
     resetCamSec();
     $('turnCard').classList.add('hidden');
     $('roadPill').classList.add('hidden');
@@ -3887,6 +4106,11 @@
       '<table><tr><th>유형</th><th>개수</th></tr>' + typeRows + '</table>' +
       '<p style="font-size:12px;color:#9fb0c8">제한속도 분포: ' + esc(limRows) + '</p>' +
       '</div>' +
+      (S.szIndex ? '<div class="card">' +
+      '<div class="card-title">🚸 탑재된 어린이보호구역</div>' +
+      '<p>전국 <b>' + Number(S.szIndex.total || 0).toLocaleString('ko-KR') + '곳</b> · 원본 ' + Number(S.szIndex.rows || 0).toLocaleString('ko-KR') + '행 · 기준일 ' + esc(S.szIndex.dataDate || '') + '</p>' +
+      '<p>초등학교 · 유치원 · 어린이집 · 특수학교 등 시설 중심 좌표 기준 (0.2° 격자 ' + Object.keys(S.szIndex.tiles || {}).length + '개 타일)</p>' +
+      '</div>' : '') +
       '<div class="card">' +
       '<div class="card-title">📚 데이터 출처</div>' + srcHtml +
       '<p><b>병합 규칙</b>: ' + esc(idx.dedupe || '') + '</p>' +
@@ -3911,6 +4135,7 @@
       '<li>원천의 「단속구분」 코드 정의는 공개되어 있지 않아, 유형 분류는 데이터 패턴(제한속도·구간정보 유무)을 기준으로 한 자체 해석입니다. 실제 단속 내용은 현장 표지판과 관리기관이 기준입니다.</li>' +
       '<li>위치·제한속도는 공개자료 기준이므로 현장과 다를 수 있습니다. 참고용으로만 사용하세요.</li>' +
       '<li>구간단속은 시점·종점 위치만 제공되어, 배지의 평균속도·남은시간은 다가오는 단속 지점까지의 주행 기록과 남은 거리÷제한속도로 계산한 참고값입니다.</li>' +
+      '<li>어린이보호구역은 공공데이터 시설 중심 좌표 + 법령 기본 반경 300m 내 가장 가까운 교차로 블록 기준 추정치로, 실제 법적 경계와 다를 수 있습니다.</li>' +
       '</ul>' +
       '</div>';
   }
@@ -5280,6 +5505,7 @@
     updateRecenter();
     loadIndex();
     loadHipass();
+    loadSzIndex();
     startGeo();
     if (hasUrlDest()) {
       $('startSearch').classList.add('hidden');
@@ -5292,6 +5518,7 @@
     setVoiceVol(S.voiceVol); // v37: 저장된 안내 음량을 슬라이더 UI·GainNode 에 반영
     window.__nav = S;
     window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime }; // v37 진단용 · v40 통과 차임
+    window.__navSz = { buildSchoolZones: buildSchoolZones, findSchoolZone: findSchoolZone, updateSchoolZoneHud: updateSchoolZoneHud, drawSchoolZoneLines: drawSchoolZoneLines, clearSchoolZoneLines: clearSchoolZoneLines }; // v47 진단·검증용
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

@@ -1,7 +1,7 @@
 /* 제로 웹내비 — IMG_2863 스타일 (다크 글래스 패널 + 밝은 Liberty/Positron 지도) */
 :root {
   --sb-w: 52px;            /* 왼쪽 사이드바 폭 (v32: 70→52 슬림) */
-  --card-w: 195px;         /* 좌상단 턴 카드 폭 (v32: 320→195, 약 1/4 면적) */
+  --card-w: 215px;         /* 좌상단 턴 카드 폭 (v47: 195→215, 커진 72×60 화살표 + 3자리 거리 여유) */
   --panel: rgba(20, 25, 34, .93);
   --bar-bg: rgba(16, 20, 28, .93);
   --blue: #1d5cff;
@@ -209,12 +209,12 @@ body.sb-collapsed .sidebar { display: none; }
 }
 .tc-head { display: flex; align-items: center; gap: 3px; padding: 1px 2px 6px 1px; }
 .turn-arrow {
-  flex: 0 0 56px; flex-shrink: 0; width: 56px; height: 48px; display: flex; align-items: center; justify-content: center;
-  font-size: 24px; line-height: 1; font-weight: 600; color: #3b9bff;
+  flex: 0 0 72px; flex-shrink: 0; width: 72px; height: 60px; display: flex; align-items: center; justify-content: center;
+  font-size: 30px; line-height: 1; font-weight: 600; color: #3b9bff;
   text-shadow: 0 0 10px rgba(59, 155, 255, .4);
 }
 /* v32: 유니코드 화살표(↰ ↱ ↖ ↗ ↶ ↑ ◎ ↻) 대신 인라인 SVG — 테슬라 리눅스 크로미움에서도 100% 렌더 */
-/* v45: 44px → v46: 오른쪽 2자리 거리 숫자 크기(56×48)로 확대 */
+/* v45: 44px → v46: 56×48 → v47: 72×60 · SVG 100% 꽉 차게 확대 */
 .turn-arrow svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .tc-headtext { flex: 1; min-width: 0; }
 .turn-dist { margin-bottom: 4px; font-size: 45px; font-weight: 700; line-height: 1; letter-spacing: -0.6px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -295,8 +295,13 @@ body.sb-collapsed .sidebar { display: none; }
 /* 수평 정렬(v32): 턴 카드의 교차로 화살표(.tc-svg) 중심선과 같은 수직선!
    .turn-card padding-left 6 + .tc-diagram padding-left 3 + .tc-svg 폭 56/2 = 37px 중심 → margin-left = 37 - 35(배지 절반) = 2px
    (구간단속의 오른쪽 다크 박스는 표지판 오른쪽에 절대 배치라 정렬에 영향 없음) */
+/* v47: 단속 배지 + 어린이보호구역 세모 배지 나란한 행 (캠 없으면 세모 배지만 왼쪽에) */
+.cam-row {
+  align-self: flex-start; margin-left: -2px; /* v46: .tc-svg 48px → 중심 6+3+24=33, 33-35=-2 */
+  display: flex; align-items: flex-start; gap: 10px;
+}
 .cam-warn {
-  position: relative; align-self: flex-start; margin-left: -2px; width: 70px; /* v46: .tc-svg 48px → 중심 6+3+24=33, 33-35=-2 */
+  position: relative; align-self: flex-start; margin-left: 0; width: 70px;
   display: flex; align-items: center;
   padding: 0; border: none; border-radius: 0; background: transparent;
   box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
@@ -360,6 +365,24 @@ body.sb-collapsed .sidebar { display: none; }
   box-shadow: 0 0 0 2.5px #fff, 0 0 22px 4px rgba(255, 45, 32, .8), 0 4px 14px rgba(0, 0, 0, .5);
 }
 .cam-warn.over .cam-warn-dist { box-shadow: 0 0 16px 2px rgba(255, 45, 32, .7), 0 3px 10px rgba(0, 0, 0, .45); }
+
+/* ---------- v47: 🚸 어린이보호구역 노란 세모(▲) 어린이 표지판 + 아래 거리/단계 ---------- */
+.sz-warn { width: 68px; display: flex; flex-direction: column; align-items: center; }
+.sz-tri { width: 68px; filter: drop-shadow(0 3px 8px rgba(0, 0, 0, .5)); }
+.sz-tri svg { display: block; width: 68px; height: 62px; }
+.sz-plate {
+  position: relative; z-index: 1; margin-top: -11px; min-width: 62px;
+  display: flex; align-items: baseline; justify-content: center; gap: 3px;
+  box-sizing: border-box; padding: 3px 8px; border-radius: 8px;
+  background: #facc15; color: #111827; white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .45), inset 0 0 0 2px #b91c1c;
+}
+.sz-dist { font-size: 17px; font-weight: 800; line-height: 1.1; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
+.sz-phase { font-size: 10px; font-weight: 800; line-height: 1; }
+/* 보호구역 안(진입 후) — 삼각형 은은한 노란 강조 */
+.sz-warn.inside .sz-tri { filter: drop-shadow(0 0 10px rgba(250, 204, 21, .9)) drop-shadow(0 3px 8px rgba(0, 0, 0, .5)); }
+/* 구간단속 오른쪽 다크 박스와 겹치지 않게 */
+.cam-warn.section + .sz-warn { margin-left: 86px; }
 
 /* ---------- 🚦 실시간 신호등 가로형 배지 (우측 상단 · 교차로 전방 400m) ---------- */
 /* 가로형 검은 하우징(#141922 원통) 안에 3구 원형 램프(빨·노·초) 가로 나열,
@@ -690,7 +713,7 @@ body.sb-collapsed .sidebar { display: none; }
 /* v46: 원형 색상 구분 — 빨강(일반 과속·신호+과속) · 노랑(어린이 보호구역 · 검정 숫자) · 보라(구간단속) */
 .cam-badge.t0, .cam-badge.t1, .cam-badge.t4 { background: #dc2626; color: #fff; }
 .cam-badge.t2 { background: #7c3aed; color: #fff; }
-.cam-badge.school { background: #facc15; color: #111827; }
+.cam-badge.school { background: #dc2626; color: #fff; } /* v47: 어린이보호구역 안 단속카메라도 빨간 원 */
 .cam-badge.inroute { outline: 3px solid rgba(56, 189, 248, .95); }
 .cam-badge.nolim { font-size: 14px; }
 .cam-dot { width: 14px; height: 14px; border-radius: 50%; background: #94a3b8; border: 2px solid #e2e8f0; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
@@ -719,7 +742,7 @@ body.sb-collapsed .sidebar { display: none; }
   .hud-left { top: 6px; left: calc(var(--sb-w) + 6px); width: auto; right: 56px; max-width: none; gap: 8px; }
   .turn-card { width: 100%; padding: 12px 6px 7px; border-radius: 13px; }
   .tc-head { gap: 3px; padding-bottom: 7px; }
-  .turn-arrow { flex: 0 0 48px; flex-shrink: 0; width: 48px; height: 42px; font-size: 22px; }
+  .turn-arrow { flex: 0 0 64px; flex-shrink: 0; width: 64px; height: 54px; font-size: 26px; }
   .turn-arrow svg { width: 100%; height: 100%; }
   .turn-dist { font-size: 43px; font-weight: 700; }
   .turn-dist small { font-size: 21px; font-weight: 700; }
@@ -742,6 +765,7 @@ body.sb-collapsed .sidebar { display: none; }
   .hp-lane.h b { font-size: 14px; }
   .hp-lane.g b { font-size: 10.5px; }
   .hp-title { font-size: 11px; }
+  .cam-row { margin-left: 0; gap: 8px; }
   .cam-warn { width: 62px; margin-left: 0; } /* 모바일(v46): 6+3+44/2=31px 중심 - 31 = 0px */
   .cam-warn-sign { width: 62px; }
   .cam-warn-circle { width: 62px; height: 62px; border-width: 6px; }
@@ -758,6 +782,13 @@ body.sb-collapsed .sidebar { display: none; }
   .cam-warn-plate { margin-top: -10px; min-width: 58px; }
   .cam-warn-dist { font-size: 14px; padding: 2px 7px; border-radius: 7px; }
   .cam-warn-side { left: calc(100% + 5px); width: 74px; padding: 5px 8px 6px; border-radius: 10px; }
+  .sz-warn { width: 58px; }
+  .sz-tri { width: 58px; }
+  .sz-tri svg { width: 58px; height: 53px; }
+  .sz-plate { margin-top: -10px; min-width: 54px; padding: 2px 6px; border-radius: 7px; }
+  .sz-dist { font-size: 14px; }
+  .sz-phase { font-size: 9px; }
+  .cam-warn.section + .sz-warn { margin-left: 80px; }
   .cw-lbl { font-size: 9px; }
   .cw-num { font-size: 18px; }
   .cw-div { margin: 2px 0; }

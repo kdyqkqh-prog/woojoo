@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=46">
+<link rel="stylesheet" href="style.css?v=47">
 </head>
 <body class="theme-light">
 
@@ -120,7 +120,7 @@
 <div id="hudLeft" class="hud-left">
 <div id="turnCard" class="turn-card hidden">
   <div class="tc-head">
-    <div id="turnArrow" class="turn-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5"/></svg></div>
+    <div id="turnArrow" class="turn-arrow" aria-hidden="true"><svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5"/></svg></div>
     <div class="tc-headtext">
       <div class="turn-dist"><span id="turnDistNum">0</span><small id="turnDistUnit">m</small></div>
       <div id="turnMain" class="turn-main">목적지를 선택하세요</div>
@@ -138,6 +138,8 @@
 
 <!-- 단속카메라 세로형 표지판 배지 (턴 카드 아래 가운데 · [📷 제한속도] 원 + 빨간 [거리] 알약) -->
 <!-- 구간단속(type 2): 원 안쪽 위 카메라 대신 '구간' 글자 + 바로 오른쪽 다크 박스(평균속도 / 남은시간) -->
+<!-- v47: 단속카메라 배지(왼쪽) + 어린이보호구역 노란 세모 배지(오른쪽) 나란히 -->
+<div id="camRow" class="cam-row">
 <div id="camWarn" class="cam-warn hidden">
   <div class="cam-warn-sign">
     <div class="cam-warn-circle">
@@ -160,6 +162,29 @@
       <b id="camWarnEta" class="cw-num">0:00</b>
     </div>
   </div>
+</div>
+
+<!-- v47: 어린이보호구역 노란 세모(▲) 어린이 표지판 + 아래 거리/단계 -->
+<div id="schoolZoneWarn" class="sz-warn hidden" aria-live="off" aria-label="어린이보호구역">
+  <div class="sz-tri">
+    <svg viewBox="0 0 68 62" aria-hidden="true">
+      <path d="M34 6 L62 55 H6 Z" fill="#facc15" stroke="#b91c1c" stroke-width="5" stroke-linejoin="round"/>
+      <g fill="#111827">
+        <circle cx="29.3" cy="28.6" r="3.9"/>
+        <path d="M26.6 32.8 h5.4 a1.6 1.6 0 0 1 1.6 1.6 v7.4 h-1.9 l-.7 9.4 h-3.2 l-.7 -9.4 h-1.9 v-7.4 a1.6 1.6 0 0 1 1.6 -1.6 z"/>
+        <circle cx="39.2" cy="32" r="3.2"/>
+        <path d="M37 35.7 h4.4 a1.4 1.4 0 0 1 1.4 1.4 v5.9 h-1.5 l-.6 8.2 h-2.8 l-.6 -8.2 h-1.5 v-5.9 a1.4 1.4 0 0 1 1.4 -1.4 z"/>
+      </g>
+      <path d="M32.3 35.2 q2.6 2.3 5.1 1.9" fill="none" stroke="#111827" stroke-width="1.7" stroke-linecap="round"/>
+      <path d="M26.8 35.4 q-2.2 1.6 -2.9 4.4" fill="none" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M43.2 37.6 q2.1 1.2 2.9 3.6" fill="none" stroke="#111827" stroke-width="1.6" stroke-linecap="round"/>
+    </svg>
+  </div>
+  <div class="sz-plate">
+    <span id="szDist" class="sz-dist">120m</span>
+    <span id="szPhase" class="sz-phase">전</span>
+  </div>
+</div>
 </div>
 </div>
 
@@ -398,6 +423,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=46"></script>
+<script src="app.js?v=47"></script>
 </body>
 </html>
