@@ -254,9 +254,6 @@
       S.glReady = false;
       S.glMap.on('style.load', () => { S.glReady = true; });
       S.glMap.on('load', () => { S.glReady = true; });
-      S.glMap.on('error', () => {
-        if (!S.glReady) setTimeout(onGlFail, 800);
-      });
       setTimeout(() => { if (S.glLayer && !S.glReady) onGlFail(); }, 12000);
     } catch (e) {
       console.error('maplibre init failed', e);
