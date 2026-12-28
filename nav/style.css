@@ -207,14 +207,15 @@ body.sb-collapsed .sidebar { display: none; }
   box-shadow: 0 8px 24px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .06);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
-.tc-head { display: flex; align-items: flex-start; gap: 4px; padding: 1px 2px 6px 1px; }
+.tc-head { display: flex; align-items: center; gap: 3px; padding: 1px 2px 6px 1px; }
 .turn-arrow {
-  flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+  flex: 0 0 44px; flex-shrink: 0; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center;
   font-size: 24px; line-height: 1; font-weight: 600; color: #3b9bff;
   text-shadow: 0 0 10px rgba(59, 155, 255, .4);
 }
 /* v32: 유니코드 화살표(↰ ↱ ↖ ↗ ↶ ↑ ◎ ↻) 대신 인라인 SVG — 테슬라 리눅스 크로미움에서도 100% 렌더 */
-.turn-arrow svg { display: block; width: 26px; height: 26px; overflow: visible; }
+/* v45: 좌상단 방향 화살표를 남은 거리 숫자(.turn-dist 45px)와 같은 높이(44px)로 키움 */
+.turn-arrow svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .tc-headtext { flex: 1; min-width: 0; }
 .turn-dist { margin-bottom: 4px; font-size: 45px; font-weight: 700; line-height: 1; letter-spacing: -0.6px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .turn-dist small { font-size: 22px; font-weight: 700; margin-left: 1px; color: #d7dee9; }
@@ -700,9 +701,9 @@ body.sb-collapsed .sidebar { display: none; }
   .sb-sep { width: 22px; margin: 3px 0; }
   .hud-left { top: 6px; left: calc(var(--sb-w) + 6px); width: auto; right: 56px; max-width: none; gap: 8px; }
   .turn-card { width: 100%; padding: 12px 6px 7px; border-radius: 13px; }
-  .tc-head { gap: 4px; padding-bottom: 7px; }
-  .turn-arrow { width: 26px; height: 26px; font-size: 22px; }
-  .turn-arrow svg { width: 24px; height: 24px; }
+  .tc-head { gap: 3px; padding-bottom: 7px; }
+  .turn-arrow { flex: 0 0 42px; flex-shrink: 0; width: 42px; height: 42px; font-size: 22px; }
+  .turn-arrow svg { width: 100%; height: 100%; }
   .turn-dist { font-size: 43px; font-weight: 700; }
   .turn-dist small { font-size: 21px; font-weight: 700; }
   .turn-main { font-size: 11px; margin-top: 4px; }

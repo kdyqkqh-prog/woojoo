@@ -883,6 +883,7 @@
     const s = String(name);
     if (s.indexOf('eta/') === 0) return './audio/eta/' + s.slice(4) + '.mp3';
     if (s.indexOf('cam/') === 0) return './audio/cam/' + s.slice(4) + '.mp3'; // v37 단속 멘트 조각
+    if (s.indexOf('merge/') === 0) return './audio/merge/' + s.slice(6) + '.mp3'; // v45 합류 안내 조각
     return './audio/' + s + '.mp3';
   }
   function audioEl() {
@@ -1489,8 +1490,16 @@
         return { kind: 'straight', arrowKey: 'straight', verb: '직진', side: null };
       case 'fork':
         return { kind: 'turn', arrowKey: forkArrowKey(mod), verb: sideWord + ' 갈림길', side: side };
-      case 'merge':
-        return { kind: 'turn', arrowKey: mod.indexOf('left') >= 0 ? 'slight_left' : 'slight_right', verb: sideWord + ' 합류', side: side };
+      case 'merge': {
+        // v45: 합류 — 방향이 없으면(카카오 86 기본값 등) 방향 단어 없이 '합류'
+        const hasDir = mod.indexOf('left') >= 0 || mod.indexOf('right') >= 0;
+        return {
+          kind: 'turn', merge: true,
+          arrowKey: !hasDir ? 'straight' : (mod.indexOf('left') >= 0 ? 'slight_left' : 'slight_right'),
+          verb: hasDir ? sideWord + ' 합류' : '합류',
+          side: hasDir ? side : null
+        };
+      }
       case 'on ramp':
         return { kind: 'turn', arrowKey: forkArrowKey(mod), verb: sideWord + ' 진입로', side: side };
       case 'off ramp':
@@ -1504,11 +1513,52 @@
     }
   }
 
+  // v45: 합류 지점 판별 — OSRM maneuver.type 'merge' 또는 카카오 guides.type 86(분기 후 합류)
+  function isMergeManeuver(m) {
+    return !!(m && (m.type === 'merge' || m.kakaoType === 86));
+  }
+
+  // v45: 교차로의 다른 진입 가능 도로가 진행 방향(out) 기준 어느 쪽에 있는지 — 'left' | 'right' | 'both' | ''
+  function junctionSideOf(it) {
+    const br = it && it.bearings, en = it && it.entry;
+    if (!br || !en || typeof it.out !== 'number' || it.out < 0 || it.out >= br.length) return '';
+    let r = false, l = false;
+    for (let j = 0; j < br.length; j++) {
+      if (j === it.out || j === it.in || !en[j]) continue;
+      const delta = ((Number(br[j]) - Number(br[it.out])) % 360 + 540) % 360 - 180;
+      if (delta >= 35) r = true;
+      else if (delta <= -35) l = true;
+    }
+    if (r && l) return 'both';
+    if (r) return 'right';
+    if (l) return 'left';
+    return '';
+  }
+
+  // v45: "N번째 블록" 카운트 기준 — 목표 회전/도착 지점 100m 이내의 같은 방향 갈림길만 센다.
+  //  (예: 목표 우회전이 200m 앞이고 50m 앞에 우회전 갈림길이 있으면 목표와 150m 차 → 세지 않음 · 일반 "우회전")
+  const BLOCK_NEAR_M = 100;
+  function blockDirNeed(desc) {
+    if (!desc || desc.kind === 'straight' || desc.kind === 'arrive') return '';
+    const v = String(desc.verb || '');
+    if (v.indexOf('좌회전') >= 0 || desc.side === '왼쪽') return 'left';
+    if (v.indexOf('우회전') >= 0 || desc.side === '오른쪽') return 'right';
+    return '';
+  }
+  function countsAsBlockJunction(j, targetDist, desc) {
+    if (!j || !(targetDist - j.dist <= BLOCK_NEAR_M)) return false;
+    const need = blockDirNeed(desc);
+    if (!need) return true;
+    const js = j.side || '';
+    return js === need || js === 'both';
+  }
+
   // "오른쪽 4번째 블록 우회전" / "왼쪽 2번째 블록에서 좌회전" 처럼 N번째 블록 표현을 만든다.
   // 합류·진입로처럼 verb 안에 이미 방향(왼쪽/오른쪽)이 들어 있으면 방향을 겹쳐 쓰지 않는다.
   function blockManeuverText(desc, k) {
     if (k === 0) {
-      const front = '바로 앞 ' + desc.verb;
+      // v45: "바로" 문구만 제거("앞" 유지) — 거리 숫자 옆에서 "앞 좌회전" 처럼 간결하게
+      const front = '앞 ' + desc.verb;
       return { screen: front, voice: front };
     }
     const withSide = !!(desc.side && desc.verb !== '유턴' && desc.verb.indexOf(desc.side) < 0);
@@ -1541,7 +1591,7 @@
         for (let e = 0; e < ent.length; e++) if (ent[e]) open++;
         if (open >= 2) {
           const j = projectToLine(it.location[1], it.location[0], line, cum);
-          if (j.dist < pm.dist - 0.5) junctions.push({ dist: j.dist, lat: it.location[1], lng: it.location[0] });
+          if (j.dist < pm.dist - 0.5) junctions.push({ dist: j.dist, lat: it.location[1], lng: it.location[0], side: junctionSideOf(it) });
         }
       }
       junctions.sort((a, b) => a.dist - b.dist);
@@ -1711,7 +1761,9 @@
         return { type: 'roundabout', modifier: 'straight' };
       case 82: return { type: 'fork', modifier: 'slight left' };
       case 83: return { type: 'fork', modifier: 'slight right' };
-      case 84: case 85: case 86: case 61: case 62: case 300: case 301: case 1000: case 102:
+      // v45: 86 분기 후 합류 → merge (합류 전용 300m·100m 음성)
+      case 86: return { type: 'merge', modifier: dir === 'left' ? 'slight left' : dir === 'right' ? 'slight right' : 'straight' };
+      case 84: case 85: case 61: case 62: case 300: case 301: case 1000: case 102:
       case 0: case 4: return { type: 'continue', modifier: 'straight' };
       case 101: return { type: 'arrive', modifier: 'straight' };
       default: {
@@ -2464,8 +2516,9 @@
 
   function shortBlockText(desc, k) {
     if (desc.kind === 'arrive') return '목적지';
+    if (desc.merge) return '후 합류'; // v45: 합류 목록 행은 "<거리> 후 합류"
     if (desc.kind === 'straight') return k > 0 ? (k + 1) + '번째 블록 직진' : '계속 직진';
-    if (k === 0) return '바로 앞 ' + desc.verb;
+    if (k === 0) return '앞 ' + desc.verb; // v45: "바로" 제거 · "앞" 유지
     return (k + 1) + '번째 블록 ' + desc.verb;
   }
 
@@ -2702,17 +2755,27 @@
     }
     const d = Math.max(0, next.dist - S.progress);
     const desc = describeManeuver(next);
+    // v45: 카카오 86(분기 후 합류)이 다른 type 으로 들어와도 합류로 취급
+    if (isMergeManeuver(next) && !desc.merge) { desc.merge = true; desc.verb = '합류'; desc.side = null; desc.arrowKey = 'straight'; }
     const ahead = [];
     for (let i = 0; i < next.junctions.length; i++) {
       const j = next.junctions[i];
-      if (j.dist > S.progress + 3 && j.dist < next.dist - 1) ahead.push({ dist: j.dist, rem: j.dist - S.progress, lat: j.lat, lng: j.lng });
+      // v45: 목표 100m 이내 + 같은 방향 갈림길만 카운트(그 외는 설명·✕ 제외)
+      if (j.dist > S.progress + 3 && j.dist < next.dist - 1 && countsAsBlockJunction(j, next.dist, desc)) {
+        ahead.push({ dist: j.dist, rem: j.dist - S.progress, lat: j.lat, lng: j.lng });
+      }
     }
     const k = ahead.length;
+    const isMerge = isMergeManeuver(next) || !!desc.merge;
     const kg = desc.kind !== 'arrive' ? kakaoGuideMain(next) : '';
     let main, sub = '';
     if (desc.kind === 'arrive') {
       main = d <= 25 ? '목적지에 도착했습니다' : '목적지까지 진행';
       sub = (S.destination ? shortDestName(S.destination) : '') + (next.road ? ' · ' + next.road : '');
+    } else if (isMerge) {
+      // v45: 합류 지점 — "N m 후 합류" 를 카드 메인으로 선명하게
+      main = fmtDist(d) + ' 후 합류';
+      sub = kg || ((desc.side ? desc.side + ' 합류' : '') + (next.road ? (desc.side ? ' · ' : '') + next.road : ''));
     } else if (shopPhrase(next, desc)) {
       // 코너 상가명이 있으면 그것을 메인으로, 카카오 방면 안내는 아래 줄에 함께
       main = shopPhrase(next, desc);
@@ -2750,11 +2813,21 @@
     updateRoadPill();
     // 음성: 500m / 150m 사전 안내 · 80m 임박("잠시 후 …") — v37: "잠시 후" 멘트는 교차로 80m 이내에서만(시내 3~5초 전)
     // v40: 갈림길 30m 직전 재안내 제거 — 갈림길·일반 회전 모두 500/150/80 (next.idx:th 키로 중복 재생 방지)
-    const ths = [500, 150, 80];
+    // v45: 합류(merge · 카카오 86)는 300m(P3)·100m(P2) 두 번만
+    const ths = isMerge ? [300, 100] : [500, 150, 80];
     let chosen = null;
-    for (let i = 0; i < ths.length; i++) {
-      const th = ths[i];
-      if (d <= th && !S.ann.man.has(next.idx + ':' + th)) chosen = th;
+    if (isMerge) {
+      if (d <= 100) {
+        if (!S.ann.man.has(next.idx + ':100')) chosen = 100;
+      } else if (d <= 300 && d > 240) {
+        // 300m 임계 구간(240m 초과 ~ 300m 이하)에서만 300m 안내 — 중간 진입 시 잘못된 거리 멘트 방지
+        if (!S.ann.man.has(next.idx + ':300')) chosen = 300;
+      }
+    } else {
+      for (let i = 0; i < ths.length; i++) {
+        const th = ths[i];
+        if (d <= th && !S.ann.man.has(next.idx + ':' + th)) chosen = th;
+      }
     }
     if (chosen != null) {
       // 단계 표시를 먼저 기록 — 아래에서 생략되더라도 끝난 뒤 뒤늦게 다시 나오지 않게
@@ -2787,6 +2860,12 @@
     const turnPrio = d <= 80 ? 2 : 3;
     // 목적지 도착은 항상 안내
     if (desc.kind === 'arrive') { playClip('arrive', 2); return; }
+    // v45: 합류(merge · 카카오 86) — 300m(P3)·100m(P2)에서 "N미터 앞, 합류 지점입니다." 1회씩
+    if (isMergeManeuver(next) || desc.merge) {
+      if (th === 100) playClip('merge/m_100', 2);
+      else if (th === 300) playClip('merge/m_300', 3);
+      return;
+    }
     // 계속 직진 · 도로명만 바뀌는 직진 이어가기는 음성 생략 (화면 표시는 유지)
     if (desc.kind === 'straight') return;
     // 상가명이 없는 방향 전환·유턴·큰 분기는 내장 MP3 (우선순위 큐 적용)
