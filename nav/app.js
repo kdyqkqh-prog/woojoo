@@ -2813,16 +2813,11 @@
     updateRoadPill();
     // 음성: 500m / 150m 사전 안내 · 80m 임박("잠시 후 …") — v37: "잠시 후" 멘트는 교차로 80m 이내에서만(시내 3~5초 전)
     // v40: 갈림길 30m 직전 재안내 제거 — 갈림길·일반 회전 모두 500/150/80 (next.idx:th 키로 중복 재생 방지)
-    // v45: 합류(merge · 카카오 86)는 300m(P3)·100m(P2) 두 번만
-    const ths = isMerge ? [300, 100] : [500, 150, 80];
+    // v45: 합류(merge · 카카오 86)는 100m(P2) 한 번만 · 일반 회전은 500/150/80
+    const ths = isMerge ? [100] : [500, 150, 80];
     let chosen = null;
     if (isMerge) {
-      if (d <= 100) {
-        if (!S.ann.man.has(next.idx + ':100')) chosen = 100;
-      } else if (d <= 300 && d > 240) {
-        // 300m 임계 구간(240m 초과 ~ 300m 이하)에서만 300m 안내 — 중간 진입 시 잘못된 거리 멘트 방지
-        if (!S.ann.man.has(next.idx + ':300')) chosen = 300;
-      }
+      if (d <= 100 && !S.ann.man.has(next.idx + ':100')) chosen = 100;
     } else {
       for (let i = 0; i < ths.length; i++) {
         const th = ths[i];
@@ -2860,10 +2855,9 @@
     const turnPrio = d <= 80 ? 2 : 3;
     // 목적지 도착은 항상 안내
     if (desc.kind === 'arrive') { playClip('arrive', 2); return; }
-    // v45: 합류(merge · 카카오 86) — 300m(P3)·100m(P2)에서 "N미터 앞, 합류 지점입니다." 1회씩
+    // v45: 합류(merge · 카카오 86) — 100m(P2)에서 "100미터 앞, 합류 지점입니다." 1회만
     if (isMergeManeuver(next) || desc.merge) {
       if (th === 100) playClip('merge/m_100', 2);
-      else if (th === 300) playClip('merge/m_300', 3);
       return;
     }
     // 계속 직진 · 도로명만 바뀌는 직진 이어가기는 음성 생략 (화면 표시는 유지)
@@ -3014,7 +3008,8 @@
     const key = Math.round(c.rdist) + '_' + lim + '_' + c.type;
     // v40: 통과 차임 판별용으로 지금 HUD 가 추적 중인 카메라를 기억
     S.ann.camWatched = { key: key, rdist: c.rdist, lim: lim, type: c.type };
-    const ths = [500, 150, 40];
+    // v45: 단속 멘트는 250m / 100m 두 번만 (통과 차임·과속 빨간 테두리 기준은 유지)
+    const ths = [250, 100];
     let chosen = null;
     for (let i = 0; i < ths.length; i++) {
       if (d <= ths[i] && !S.ann.cam.has(key + ':' + ths[i])) chosen = ths[i];
