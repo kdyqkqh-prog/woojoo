@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=29">
 </head>
 <body class="theme-light">
 
@@ -122,14 +122,16 @@
 <!-- 차선 안내 (OSRM lanes 실제 데이터가 있을 때만 표시) -->
 <div id="laneBar" class="lane-bar hidden" aria-label="차선 안내"></div>
 
-<!-- 노란 단속카메라 배너 (턴 카드 아래 세로 스택) -->
+<!-- 단속카메라 세로형 표지판 배지 (턴 카드 아래 가운데 · [📷 제한속도] 원 + 빨간 [거리] 알약, 구간단속은 아래 다크 태그) -->
 <div id="camWarn" class="cam-warn hidden">
-  <div class="cam-warn-badge"><span id="camWarnLim">30</span></div>
-  <div class="cam-warn-txt">
-    <div id="camWarnDist" class="cam-warn-dist">340m</div>
-    <div id="camWarnTitle" class="cam-warn-title">어린이 보호구역</div>
+  <div class="cam-warn-circle">
+    <svg class="cam-warn-ic" viewBox="0 0 30 18" aria-hidden="true"><rect x="1" y="3" width="19" height="12" rx="3.6"/><circle cx="7.2" cy="9" r="2.5" fill="#fff"/><circle cx="13.6" cy="9" r="2.5" fill="#fff"/><path d="M20 6.8 L27.4 3.6 V14.4 L20 11.2 Z"/></svg>
+    <span id="camWarnLim" class="cam-warn-lim">60</span>
   </div>
-  <div id="camWarnFlag" class="cam-warn-flag">⚠ 속도 초과</div>
+  <div class="cam-warn-plate">
+    <div id="camWarnDist" class="cam-warn-dist">330m</div>
+    <div id="camWarnTag" class="cam-warn-tag">구간단속</div>
+  </div>
 </div>
 </div>
 
@@ -327,6 +329,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=28"></script>
+<script src="app.js?v=29"></script>
 </body>
 </html>

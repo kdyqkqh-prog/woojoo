@@ -2023,17 +2023,11 @@
     if (el && lim) el.textContent = String(lim);
   }
 
-  function camLabelOf(c) {
-    if (c.type === 2) return '구간단속';
-    if (c.lim === 30) return '어린이 보호구역';
-    return '과속 단속';
-  }
-
   function updateCameraHud(speedKmh) {
     const warn = $('camWarn');
     if (!S.navActive || !S.route) {
       warn.classList.add('hidden');
-      warn.classList.remove('over');
+      warn.classList.remove('over', 'section');
       setOverspeed(false);
       setSpeedLimitBadge(null);
       return;
@@ -2041,7 +2035,7 @@
     const c = findUpcomingCam(S.progress);
     if (!c) {
       warn.classList.add('hidden');
-      warn.classList.remove('over');
+      warn.classList.remove('over', 'section');
       setOverspeed(false);
       setSpeedLimitBadge(null);
       return;
@@ -2049,10 +2043,10 @@
     const d = Math.max(0, c.rdist - S.progress);
     const lim = c.lim;
     const isPassing = d <= 20;
-    const label = camLabelOf(c);
     $('camWarnLim').textContent = lim > 0 ? String(lim) : '!';
     $('camWarnDist').textContent = isPassing ? '통과!' : fmtDistShort(d);
-    $('camWarnTitle').textContent = label;
+    // 구간단속(type 2)만 거리 알약 아래 다크 '구간단속' 태그 표시
+    warn.classList.toggle('section', c.type === 2);
     warn.classList.remove('hidden');
     setSpeedLimitBadge(lim > 0 ? lim : null);
 
@@ -2582,7 +2576,7 @@
     if (S.destMarker) { try { S.destMarker.setMap(null); } catch (e) { /* noop */ } S.destMarker = null; }
     if (S.infoWin) { try { S.infoWin.close(); } catch (e) { /* noop */ } }
     $('camWarn').classList.add('hidden');
-    $('camWarn').classList.remove('over');
+    $('camWarn').classList.remove('over', 'section');
     $('turnCard').classList.add('hidden');
     $('roadPill').classList.add('hidden');
     setOverspeed(false);
