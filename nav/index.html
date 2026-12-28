@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=51">
+<link rel="stylesheet" href="style.css?v=52">
 </head>
 <body class="theme-light">
 
@@ -36,6 +36,12 @@
     <button id="btnFavorites" class="sb-btn" title="즐겨찾기 펼치기/접기" aria-expanded="false" aria-controls="favPanel">
       <svg viewBox="0 0 24 24" class="ic"><path d="M12 3.6 L14.6 8.9 L20.4 9.7 L16.2 13.8 L17.2 19.6 L12 16.8 L6.8 19.6 L7.8 13.8 L3.6 9.7 L9.4 8.9 Z"/></svg>
       <span>즐겨찾기</span>
+    </button>
+    <!-- v52: 🛣️ 경유지 (최대 5곳 · 추가·제거·순서 이동 · 숫자 배지) -->
+    <button id="btnWaypoints" class="sb-btn" title="경유지 추가·제거·순서 이동 (최대 5곳)" aria-expanded="false" aria-controls="wpPanel">
+      <svg viewBox="0 0 24 24" class="ic"><circle cx="5.2" cy="18.4" r="2.3"/><circle cx="18.8" cy="5.6" r="2.3"/><path d="M5.2 16.1 V9.6 A4 4 0 0 1 9.2 5.6 H16.5"/></svg>
+      <span>경유</span>
+      <span id="wpBadge" class="sb-badge hidden">0</span>
     </button>
     <button id="btnParking" class="sb-btn" title="현재 위치 주변 주차장" aria-expanded="false" aria-controls="parkPanel">
       <svg viewBox="0 0 24 24" class="ic"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><path d="M9.4 17.2 V6.8 H13.1 A3.1 3.1 0 0 1 13.1 13 H9.4"/></svg>
@@ -95,6 +101,27 @@
       <button id="favSave" class="fp-save">저장</button>
     </div>
     <button id="favAddCancel" class="fp-cancel">취소</button>
+  </div>
+</aside>
+
+<!-- 🛣️ 경유지 플로팅 패널 (사이드바 경유 버튼으로 열기 · 최대 5곳 · 추가·제거·▲▼ 순서 이동 · localStorage 저장 안 함) -->
+<aside id="wpPanel" class="fav-panel wp-panel hidden" aria-label="경유지">
+  <div class="fp-head">
+    <div class="fp-title">🛣️ 경유지 <span id="wpCount" class="wp-count">0 / 5</span></div>
+    <button id="wpClose" class="fp-close" title="접기" aria-label="경유지 접기">✕</button>
+  </div>
+  <div id="wpList" class="fp-list wp-list"></div>
+  <div id="wpFull" class="wp-full hidden">경유지는 최대 5곳까지 추가할 수 있습니다.</div>
+  <button id="wpAdd" class="fp-add">＋ 경유지 추가</button>
+  <div id="wpAddForm" class="fp-addform hidden">
+    <div class="fp-form-title">경유지 장소 검색</div>
+    <input id="wpSearchInput" class="fp-input" type="search" placeholder="장소 검색 (예: 양산역, 거래처)" autocomplete="off" enterkeyhint="search">
+    <div id="wpSearchResults" class="fp-results hidden"></div>
+    <button id="wpAddCancel" class="fp-cancel">취소</button>
+  </div>
+  <div class="wp-foot">
+    <button id="wpClear" class="fp-cancel wp-clear">경유지 전체 삭제</button>
+    <button id="wpApply" class="fp-save wp-apply">경로 적용</button>
   </div>
 </aside>
 
@@ -208,6 +235,7 @@
   <div class="bb-item bb-arrive"><b id="barArrive">--:--</b><small>도착</small></div>
   <div id="barMin" class="bb-item">--분</div>
   <div id="barDist" class="bb-item">--</div>
+  <div id="barVia" class="bb-item bb-via hidden">경유 0곳</div>
   <div class="bb-spacer"></div>
   <div id="barDest" class="bb-dest">목적지를 선택하세요</div>
 </div>
@@ -405,6 +433,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=51"></script>
+<script src="app.js?v=52"></script>
 </body>
 </html>

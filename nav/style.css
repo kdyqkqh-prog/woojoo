@@ -71,10 +71,18 @@ body.sb-collapsed .sidebar { display: none; }
 .sb-items { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; width: 100%; }
 .sb-sep { width: 26px; height: 1px; background: rgba(255, 255, 255, .13); margin: 4px 0; flex: none; }
 .sb-btn {
+  position: relative;
   flex: none; width: 46px; padding: 6px 0 4px; border-radius: 12px; border: none;
   background: transparent; color: #e9eef6; display: flex; flex-direction: column;
   align-items: center; justify-content: center; gap: 2px;
   font-size: 10px; font-weight: 600; line-height: 1.1; letter-spacing: -.3px; white-space: nowrap;
+}
+/* v52: 사이드바 경유 버튼 숫자 배지(1~5) */
+.sb-badge {
+  position: absolute; top: 1px; right: 1px; min-width: 17px; height: 17px; padding: 0 3px;
+  border-radius: 9px; background: #f97316; color: #fff; font-size: 10.5px; font-weight: 700;
+  line-height: 17px; text-align: center; box-shadow: 0 1px 5px rgba(0, 0, 0, .5), 0 0 0 1.5px rgba(11, 18, 32, .95);
+  font-variant-numeric: tabular-nums; pointer-events: none;
 }
 .sb-btn .ic { width: 20px; height: 20px; }
 .sb-btn:active { background: rgba(255, 255, 255, .1); }
@@ -161,6 +169,32 @@ body.sb-collapsed .sidebar { display: none; }
 .fp-save:active { background: #128a3e; }
 .fp-cancel { height: 48px; border-radius: 13px; border: none; background: rgba(255, 255, 255, .08); color: #c7d1df; font-size: 17px; font-weight: 600; }
 .fp-cancel:active { background: rgba(255, 255, 255, .18); }
+
+/* ---------- 🛣️ 경유지 패널 (v52 · 최대 5곳 · 추가·제거·▲▼ 순서 이동) ---------- */
+.wp-panel { width: min(450px, calc(100vw - var(--sb-w) - 16px)); }
+.wp-count { font-size: 15px; font-weight: 600; color: #fdba74; margin-left: 4px; letter-spacing: 0; }
+.wp-empty { padding: 12px 8px; font-size: 16px; line-height: 1.55; color: #9aa7ba; text-align: center; }
+.wp-go {
+  flex: 1; min-width: 0; min-height: 62px; display: flex; align-items: center; gap: 10px;
+  padding: 6px 8px; border: none; border-radius: 12px; background: transparent; color: #fff; text-align: left;
+}
+.wp-go:active { background: rgba(255, 255, 255, .13); }
+.wp-num {
+  flex: none; width: 34px; height: 34px; border-radius: 50%; background: #f97316; border: 2.5px solid #fff;
+  color: #fff; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .35); font-variant-numeric: tabular-nums;
+}
+.wp-full {
+  margin-top: 8px; padding: 8px 10px; border-radius: 11px; background: rgba(249, 115, 22, .16);
+  color: #fdba74; font-size: 14px; font-weight: 600; text-align: center;
+}
+.wp-panel .fp-add:disabled { opacity: .45; box-shadow: none; cursor: not-allowed; }
+.wp-foot { margin-top: 10px; display: flex; gap: 8px; }
+.wp-foot .fp-cancel { flex: 1; height: 52px; }
+.wp-clear { background: rgba(229, 72, 77, .18); color: #ff9d97; }
+.wp-clear:active { background: rgba(229, 72, 77, .42); }
+.wp-apply { flex: 1.15; width: auto !important; height: 52px; font-size: 18px; }
+.wp-foot button:disabled { opacity: .35; box-shadow: none; }
 
 /* ---------- 🅿️ 주변 주차장 패널 (공영 / 민영·사설 2단) ---------- */
 .park-panel { width: min(430px, calc(100vw - var(--sb-w) - 16px)); }
@@ -551,6 +585,7 @@ body.sb-collapsed .sidebar { display: none; }
 .bb-speed.over { color: #ff5347; text-shadow: 0 0 12px rgba(255, 45, 32, .65); } /* 하단 현재 속도 표시는 제거됨(호환용) */
 .bb-spacer { flex: 1; }
 .bb-dest { font-size: 15px; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
+.bb-via { font-size: 13px; font-weight: 600; color: #fdba74; background: rgba(249, 115, 22, .16); padding: 2px 8px; border-radius: 9px; }
 
 /* ---------- 시뮬레이션 바 / 상태줄 ---------- */
 .sim-bar {
@@ -734,15 +769,16 @@ body.sb-collapsed .sidebar { display: none; }
 .voice-test-msg.err { color: #dc2626; }
 
 /* ---------- 지도 마커 (네이버 지도 HTML 아이콘) ---------- */
-.pos-ico, .dest-ico, .cam-ico, .junc-ico { background: none !important; border: none !important; }
-.pos-ico { position: relative; width: 58px; height: 68px; }
+.pos-ico, .dest-ico, .cam-ico, .junc-ico, .wp-ico { background: none !important; border: none !important; }
+/* v52: 내 차 마커 크기 확대 58×68 → 78×92 (약 1.35배 · 앵커 39,46) */
+.pos-ico { position: relative; width: 78px; height: 92px; }
 .dest-ico { width: 46px; height: 46px; }
-.pos-rot { position: absolute; left: 0; top: 0; width: 58px; height: 68px; transform-origin: 50% 50%; pointer-events: none; }
+.pos-rot { position: absolute; left: 0; top: 0; width: 78px; height: 92px; transform-origin: 50% 50%; pointer-events: none; }
 /* v51: 내 차 마커 = 실제 아기 얼굴 + 보라 모자 스티커(투명 PNG, 흰 외곽선·그림자 포함).
    · .pos-baby 는 --map-rot-inv(-지도회전)로 지도 회전을 상쇄 → 2D/3D·정북 어느 때도 얼굴은 항상 똑바로(0deg)
    · 3D(view3d)에서는 #mapTilt rotateX(38°)·scale(1.6) 원근 왜곡을 v50 처럼 역스케일로 상쇄 */
 #mapWrap .pos-baby {
-  position: absolute; left: 50%; bottom: 0; height: 63px; width: auto; margin-left: -26px;
+  position: absolute; left: 50%; bottom: 0; height: 85px; width: auto; margin-left: -35px;
   display: block; pointer-events: none; user-select: none; -webkit-user-drag: none;
   transform-origin: 50% 50%;
   transform: rotate(var(--map-rot-inv, 0deg));
@@ -751,9 +787,17 @@ body.sb-collapsed .sidebar { display: none; }
 body.view3d #mapWrap .pos-baby { transform: rotate(var(--map-rot-inv, 0deg)) scale(0.625, 0.7931); }
 /* 12시 방향 화살촉 — 진행 방향(Heading-Up 에선 위)을 가리킨다 */
 .pos-dir {
-  position: absolute; left: 50%; top: 0; width: 18px; height: 14px; margin-left: -9px; display: block;
+  position: absolute; left: 50%; top: 0; width: 24px; height: 19px; margin-left: -12px; display: block;
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .5));
 }
+/* v52: 경유지 번호 원형 마커 (1~5 · 주황 원 + 흰 테두리) */
+.wp-ico { width: 46px; height: 46px; }
+.wp-pin {
+  width: 40px; height: 40px; margin: 3px; border-radius: 50%; background: #f97316; border: 3px solid #fff;
+  display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 700; color: #fff;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .55); font-variant-numeric: tabular-nums;
+}
+#mapWrap .wp-pin { transform: rotate(var(--map-rot-inv, 0deg)); }
 .dest-pin {
   width: 46px; height: 46px; border-radius: 50%; background: #2563eb; border: 3px solid #fff;
   display: flex; align-items: center; justify-content: center; font-size: 22px;
@@ -853,6 +897,8 @@ body.view3d #mapWrap .pos-baby { transform: rotate(var(--map-rot-inv, 0deg)) sca
   .bb-arrive b { font-size: 15px; }
   .bb-arrive small { font-size: 9.5px; }
   .bb-dest { font-size: 12.5px; max-width: 28vw; }
+  .bb-via { font-size: 11px; padding: 1px 6px; border-radius: 7px; }
+  .sb-badge { min-width: 15px; height: 15px; line-height: 15px; font-size: 9.5px; top: 0; right: 0; }
   .road-pill { bottom: 52px; height: 26px; font-size: 11.5px; padding: 0 10px; }
   .sim-bar { left: calc(var(--sb-w) + 6px); bottom: 52px; font-size: 12px; gap: 4px; padding: 4px 7px; flex-wrap: wrap; max-width: calc(100vw - var(--sb-w) - 12px); }
   .sim-bar button { height: 30px; padding: 0 8px; font-size: 12px; }
@@ -877,5 +923,9 @@ body.view3d #mapWrap .pos-baby { transform: rotate(var(--map-rot-inv, 0deg)) sca
   .fp-input { height: 50px; font-size: 17px; }
   .fp-save { width: 78px; height: 50px; font-size: 16px; }
   .fp-cancel { height: 44px; font-size: 15px; }
+  .wp-num { width: 30px; height: 30px; font-size: 16px; }
+  .wp-count { font-size: 13px; }
+  .wp-full { font-size: 12.5px; }
+  .wp-foot .fp-cancel, .wp-apply { height: 46px; font-size: 15px; }
   #overspeedEdge { border-width: 9px; }
 }

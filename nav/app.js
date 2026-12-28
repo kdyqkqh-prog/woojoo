@@ -38,6 +38,9 @@
     catch (e) { toast('즐겨찾기를 저장하지 못했습니다'); return false; }
   }
   let FAV_LIST = loadFavs();
+  /* 🛣️ v52: 경유지 — 최대 5곳 · 메모리 전용(localStorage 저장 안 함 · 안내 종료 시 자동 초기화) */
+  const WP_MAX = 5;
+  let WP_LIST = [];
   /* 🔊 내비 안내 음량(v37) — 이 기기 localStorage(nav_voice_vol_v1, 기본 100%) */
   const VOICE_VOL_KEY = 'nav_voice_vol_v1';
   function loadVoiceVol() {
@@ -100,6 +103,7 @@
     sim: { on: false, s: 0, speed: 50, last: 0, timer: null },
     ss: { timer: null, seq: 0 },
     favPick: null, favTimer: null, favSeq: 0,
+    wpMarkers: [], wpPick: null, wpTimer: null, wpSeq: 0, wpRecomputeTimer: 0, wpApplying: false,
     ann: { man: new Set(), cam: new Set(), over: new Set(), camPass: new Set(), camWatched: null, arrived: false },
     camSec: { key: '', t: 0, prog: 0, sumD: 0, sumT: 0 },
     offRouteSince: 0, rerouting: false,
@@ -278,11 +282,19 @@
       content: '<div class="pos-ico">' +
         '<img class="pos-baby" src="assets/mycar-baby.png" alt="" draggable="false" aria-hidden="true">' +
         '<div class="pos-rot" style="transform:' + posRotTransform(h) + '">' +
-        '<svg class="pos-dir" viewBox="0 0 24 18" width="18" height="14" aria-hidden="true">' +
+        '<svg class="pos-dir" viewBox="0 0 24 18" width="24" height="19" aria-hidden="true">' +
         '<path d="M12 1.8 L21.2 14.6 Q22.3 16.2 20.4 16.2 L3.6 16.2 Q1.7 16.2 2.8 14.6 Z" fill="#2563eb" stroke="#ffffff" stroke-width="2.4" stroke-linejoin="round"/>' +
         '</svg></div></div>',
-      size: new naver.maps.Size(58, 68),
-      anchor: new naver.maps.Point(29, 34)
+      size: new naver.maps.Size(78, 92),
+      anchor: new naver.maps.Point(39, 46)
+    };
+  }
+  /* v52: 경유지 번호 마커 (1~5 · 주황 원형) */
+  function wpIcon(n) {
+    return {
+      content: '<div class="wp-ico"><div class="wp-pin">' + n + '</div></div>',
+      size: new naver.maps.Size(46, 46),
+      anchor: new naver.maps.Point(23, 23)
     };
   }
   function destIcon() {
@@ -318,6 +330,8 @@
       }
     } catch (e) { /* noop */ }
     try { if (typeof S.map.refresh === 'function') S.map.refresh(); } catch (e) { /* noop */ }
+    // v52: 지도 크기가 바뀌면 화살표도 새 투영으로 다시 배치
+    if (S.route) { try { layoutRouteArrows(true); } catch (e) { /* noop */ } }
   }
   // 3D 원근 기울기 상태를 body.view3d 로 반영 (0.35s CSS transition). 바뀜이 있을 때만 레이아웃·마커를 갱신
   function applyMapTilt() {
@@ -331,6 +345,7 @@
     if (S.route && S.navActive && S.follow && !S.overview && !S.routeFit) applyFollowView(S.pos.lat, S.pos.lng, followZoomFor(S.sim.on ? S.sim.speed : S.pos.speed));
     updatePosMarker(S.pos.lat, S.pos.lng, S.pos.heading); // 내 차 스케일·세로 보정 갱신
     updateViewButtons();
+    if (S.route) { try { layoutRouteArrows(true); } catch (e) { /* noop */ } } // v52: 3D 역보정·판 좌표 재적용
     return true;
   }
   // 3D 원근 투영에서 화면 네 모서리를 덮는 데 필요한 기울인 평면 반지름(px) → 컨테이너 한 변 M
@@ -391,6 +406,8 @@
       }
     }
     applyMapTilt(); // v50: 3D 기울기 상태 갱신(바뀐 게 없으면 즉시 반환)
+    // v52: 회전각이 바뀌면 화살표 판정·좌표를 다시 계산(회전 중에도 파란선 정중앙 유지)
+    if (S.route && S.arrowOverlay) { try { paintRouteArrows(S.arrowOverlay); } catch (e) { /* noop */ } }
   }
 
   function rotStop() {
@@ -575,6 +592,15 @@
       clearTimeout(S.arrowZoomTimer);
       S.arrowZoomTimer = setTimeout(() => layoutRouteArrows(false), 90);
     });
+    // v52: 중심 이동·드래그·크기 변경 뒤 화살표를 항상 파란 경로선과 다시 정렬
+    const repaintArrows = () => { if (S.route && S.arrowOverlay) { try { paintRouteArrows(S.arrowOverlay); } catch (e) { /* noop */ } } };
+    try {
+      naver.maps.Event.addListener(S.map, 'center_changed', repaintArrows);
+      naver.maps.Event.addListener(S.map, 'bounds_changed', repaintArrows);
+      naver.maps.Event.addListener(S.map, 'drag', repaintArrows);
+      naver.maps.Event.addListener(S.map, 'dragend', () => { if (S.route) layoutRouteArrows(true); });
+      naver.maps.Event.addListener(S.map, 'idle', repaintArrows);
+    } catch (e) { /* noop */ }
     naver.maps.Event.addListener(S.map, 'click', () => { if (S.infoWin) S.infoWin.close(); });
     setTimeout(() => {
       if (S.naverReady && !S.mapFailed && !S.tilesLoaded) setStatus('네이버 지도 타일 로딩 지연 — 네트워크 확인');
@@ -613,6 +639,8 @@
       }
     } catch (e) { console.warn('mapSetView failed', e); }
     finally { S.autoView = false; }
+    // v52: 지도 중심이 바뀌면 화살표 좌표 즉시 갱신
+    if (S.route && S.arrowOverlay) { try { paintRouteArrows(S.arrowOverlay); } catch (e) { /* noop */ } }
   }
 
   /* ---------------- 클로즈업 주행 뷰 ---------------- */
@@ -1689,65 +1717,74 @@
     };
   }
 
-  // OSRM route → 앱 내부 경로 구조
+  // OSRM route → 앱 내부 경로 구조 (v52: 경유지 다중 leg 합치기 — 모든 legs 의 steps 를 순서대로)
   function parseRoute(r) {
     const line = r.geometry.coordinates.map((c) => [c[1], c[0]]);
     const cum = [0];
     for (let i = 1; i < line.length; i++) {
       cum.push(cum[i - 1] + hav(line[i - 1][0], line[i - 1][1], line[i][0], line[i][1]));
     }
-    const steps = r.legs[0].steps;
+    const legs = r.legs || [];
+    const firstSteps = (legs[0] && legs[0].steps) || [];
     const maneuvers = [];
-    for (let i = 1; i < steps.length; i++) {
-      const st = steps[i], m = st.maneuver, prev = steps[i - 1];
-      const pm = projectToLine(m.location[1], m.location[0], line, cum);
-      // 직전 step의 intersections[1..] 중 '다른 길로 빠질 수 있는' 교차로만 카운트
-      const junctions = [];
-      const ints = prev.intersections || [];
-      for (let k = 1; k < ints.length; k++) {
-        const it = ints[k];
-        const ent = it.entry || [];
-        let open = 0;
-        for (let e = 0; e < ent.length; e++) if (ent[e]) open++;
-        if (open >= 2) {
-          const j = projectToLine(it.location[1], it.location[0], line, cum);
-          if (j.dist < pm.dist - 0.5) junctions.push({ dist: j.dist, lat: it.location[1], lng: it.location[0], side: junctionSideOf(it) });
+    for (let li = 0; li < legs.length; li++) {
+      const steps = (legs[li] && legs[li].steps) || [];
+      const lastLeg = li === legs.length - 1;
+      for (let i = 0; i < steps.length; i++) {
+        if (i === 0) continue; // 각 leg 첫 step 은 출발·경유지 출발 지점
+        if (!lastLeg && i === steps.length - 1) continue; // 중간 경유지 leg 의 arrive step 은 최종 도착이 아니므로 건너뜀
+        const st = steps[i], m = st.maneuver, prev = steps[i - 1];
+        const pm = projectToLine(m.location[1], m.location[0], line, cum);
+        // 직전 step의 intersections[1..] 중 '다른 길로 빠질 수 있는' 교차로만 카운트
+        const junctions = [];
+        const ints = prev.intersections || [];
+        for (let k = 1; k < ints.length; k++) {
+          const it = ints[k];
+          const ent = it.entry || [];
+          let open = 0;
+          for (let e = 0; e < ent.length; e++) if (ent[e]) open++;
+          if (open >= 2) {
+            const j = projectToLine(it.location[1], it.location[0], line, cum);
+            if (j.dist < pm.dist - 0.5) junctions.push({ dist: j.dist, lat: it.location[1], lng: it.location[0], side: junctionSideOf(it) });
+          }
         }
+        junctions.sort((a, b) => a.dist - b.dist);
+        // 차선 안내(OSRM intersections[].lanes): 회전 지점 바로 그 교차로에 실제 lanes가 있을 때만 사용
+        let lanes = null;
+        const firstInt = (st.intersections && st.intersections[0]) || null;
+        const lastInt = (ints && ints.length) ? ints[ints.length - 1] : null;
+        if (firstInt && firstInt.lanes && firstInt.lanes.length &&
+            hav(firstInt.location[1], firstInt.location[0], m.location[1], m.location[0]) <= 15) {
+          lanes = firstInt.lanes;
+        } else if (lastInt && lastInt.lanes && lastInt.lanes.length &&
+            hav(lastInt.location[1], lastInt.location[0], m.location[1], m.location[0]) <= 35) {
+          lanes = lastInt.lanes;
+        }
+        if (lanes) {
+          lanes = lanes.filter((l) => l && typeof l === 'object').map((l) => ({
+            valid: !!l.valid,
+            ind: (Array.isArray(l.indications) ? l.indications : []).filter((t) => typeof t === 'string')
+          }));
+          if (!lanes.length) lanes = null;
+        }
+        maneuvers.push({
+          idx: i,
+          dist: pm.dist,
+          lat: m.location[1],
+          lng: m.location[0],
+          type: m.type,
+          modifier: m.modifier || 'straight',
+          exit: m.exit,
+          road: (st.name || prev.name || '').trim(),
+          ref: st.ref || prev.ref || '',
+          junctions: junctions,
+          lanes: lanes,
+          shop: undefined
+        });
       }
-      junctions.sort((a, b) => a.dist - b.dist);
-      // 차선 안내(OSRM intersections[].lanes): 회전 지점 바로 그 교차로에 실제 lanes가 있을 때만 사용
-      let lanes = null;
-      const firstInt = (st.intersections && st.intersections[0]) || null;
-      const lastInt = (ints && ints.length) ? ints[ints.length - 1] : null;
-      if (firstInt && firstInt.lanes && firstInt.lanes.length &&
-          hav(firstInt.location[1], firstInt.location[0], m.location[1], m.location[0]) <= 15) {
-        lanes = firstInt.lanes;
-      } else if (lastInt && lastInt.lanes && lastInt.lanes.length &&
-          hav(lastInt.location[1], lastInt.location[0], m.location[1], m.location[0]) <= 35) {
-        lanes = lastInt.lanes;
-      }
-      if (lanes) {
-        lanes = lanes.filter((l) => l && typeof l === 'object').map((l) => ({
-          valid: !!l.valid,
-          ind: (Array.isArray(l.indications) ? l.indications : []).filter((t) => typeof t === 'string')
-        }));
-        if (!lanes.length) lanes = null;
-      }
-      maneuvers.push({
-        idx: i,
-        dist: pm.dist,
-        lat: m.location[1],
-        lng: m.location[0],
-        type: m.type,
-        modifier: m.modifier || 'straight',
-        exit: m.exit,
-        road: (st.name || prev.name || '').trim(),
-        ref: st.ref || prev.ref || '',
-        junctions: junctions,
-        lanes: lanes,
-        shop: undefined
-      });
     }
+    maneuvers.sort((a, b) => a.dist - b.dist);
+    for (let i = 0; i < maneuvers.length; i++) maneuvers[i].idx = i + 1;
     let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
     for (let i = 0; i < line.length; i++) {
       const p = line[i];
@@ -1756,14 +1793,19 @@
     }
     return {
       line: line, cum: cum, totalDist: cum[cum.length - 1], duration: r.duration,
-      startRoad: (steps[0] && steps[0].name || '').trim(),
+      startRoad: (firstSteps[0] && firstSteps[0].name || '').trim(),
       maneuvers: maneuvers, bbox: { minLat: minLat, maxLat: maxLat, minLng: minLng, maxLng: maxLng },
       corridor: [], warnCams: [], szZones: []
     };
   }
 
-  async function fetchOsrm(urlBase, a, b) {
-    const u = urlBase + a.lng.toFixed(6) + ',' + a.lat.toFixed(6) + ';' + b.lng.toFixed(6) + ',' + b.lat.toFixed(6) +
+  async function fetchOsrm(urlBase, a, b, wps) {
+    // v52: 경유지가 있으면 origin;wp1;wp2;...;dest 순서로 합쳐 요청 (OSRM 다중 경유지 지원)
+    const pts = [a];
+    for (let i = 0; i < (wps || []).length; i++) pts.push(wps[i]);
+    pts.push(b);
+    const coords = pts.map((p) => p.lng.toFixed(6) + ',' + p.lat.toFixed(6)).join(';');
+    const u = urlBase + coords +
       '?steps=true&overview=full&geometries=geojson&annotations=false';
     const res = await fetch(u);
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -1822,13 +1864,20 @@
     kmRenderKeyUI();
   }
 
-  function kmDirectionsUrl(a, b) {
-    return KM_API + '?origin=' + a.lng.toFixed(6) + ',' + a.lat.toFixed(6) +
+  function kmDirectionsUrl(a, b, wps) {
+    let u = KM_API + '?origin=' + a.lng.toFixed(6) + ',' + a.lat.toFixed(6) +
       '&destination=' + b.lng.toFixed(6) + ',' + b.lat.toFixed(6) +
       '&priority=RECOMMEND&road_details=true';
+    // v52: 경유지 최대 5곳 — waypoints=lng1,lat1|lng2,lat2|... (encodeURIComponent 처리)
+    const wp = (wps || []).slice(0, WP_MAX);
+    if (wp.length) {
+      const s = wp.map((p) => p.lng.toFixed(6) + ',' + p.lat.toFixed(6)).join('|');
+      u += '&waypoints=' + encodeURIComponent(s);
+    }
+    return u;
   }
-  function fetchKakaoRoute(key, a, b) {
-    return fetchWithTimeout(kmDirectionsUrl(a, b), { headers: { Authorization: 'KakaoAK ' + key } }, KM_TIMEOUT_MS);
+  function fetchKakaoRoute(key, a, b, wps) {
+    return fetchWithTimeout(kmDirectionsUrl(a, b, wps), { headers: { Authorization: 'KakaoAK ' + key } }, KM_TIMEOUT_MS);
   }
 
   // 카카오 guides.type → 앱 maneuver type/modifier
@@ -1982,7 +2031,14 @@
         const map = kakaoGuideToManeuver(t, g.guidance, kakaoGeoDirAt(line, cum, dist));
         if (map.type === 'arrive') dist = geoTotal;
         // 같은 지점의 중복 안내는 건너뜀 (도착 안내는 유지)
-        if (map.type !== 'arrive' && dist <= lastDist + 1) continue;
+        // v52: 경유지(continue) 지점과 같은 위치에 유턴·회전 안내가 겹치면 회전 안내를 남긴다
+        if (map.type !== 'arrive' && dist <= lastDist + 1) {
+          const prevM = maneuvers[maneuvers.length - 1];
+          const replacePrev = !!(prevM && prevM.type === 'continue' && map.type !== 'continue' && Math.abs(dist - lastDist) <= 1.5);
+          if (!replacePrev) continue;
+          maneuvers.pop();
+          lastDist = maneuvers.length ? maneuvers[maneuvers.length - 1].dist : -Infinity;
+        }
         let road = '';
         if (map.type !== 'arrive') {
           const ri = Number(g.road_index);
@@ -2039,6 +2095,17 @@
     origin = origin || { lat: S.pos.lat, lng: S.pos.lng };
     S.destination = dest;
     hideStartCard();
+    // v52: 경유지 목록 — opts.waypoints 가 있으면 그것을, 없으면 WP_LIST 사용.
+    //  출발지·목적지와 15m 이내로 겹치는 경유지는 제외(카카오 API 오류 방지)
+    const wantWps = (opts.waypoints !== undefined ? opts.waypoints : WP_LIST) || [];
+    const wps = [];
+    for (let i = 0; i < wantWps.length && wps.length < WP_MAX; i++) {
+      const w = wantWps[i];
+      if (!w || !isFinite(w.lat) || !isFinite(w.lng)) continue;
+      if (hav(w.lat, w.lng, origin.lat, origin.lng) <= 15) continue;
+      if (hav(w.lat, w.lng, dest.lat, dest.lng) <= 15) continue;
+      wps.push(w);
+    }
     const useKm = !!(S.km && S.km.key);
     setStatus(useKm ? '카카오 실시간 경로 계산 중…' : '경로 계산 중…');
     try {
@@ -2047,7 +2114,7 @@
         // 1순위: 카카오모빌리티 실시간 교통 반영 자동차 길찾기 (키는 이 기기에만 저장)
         let kmErr = '';
         try {
-          const kd = await fetchKakaoRoute(S.km.key, origin, dest);
+          const kd = await fetchKakaoRoute(S.km.key, origin, dest, wps);
           const kr = kd && kd.routes && kd.routes[0];
           if (kr && (kr.result_code === 0 || kr.result_code == null) && kr.sections && kr.sections.length) {
             route = parseKakaoRoute(kr);
@@ -2058,11 +2125,11 @@
         if (kmErr) console.warn('카카오 길찾기 실패 → OSRM 폴백:', kmErr);
       }
       if (!route) {
-        // 키 없음/카카오 오류 → 기존 OSRM 무료 길찾기로 자동 폴백
+        // 키 없음/카카오 오류 → 기존 OSRM 무료 길찾기로 자동 폴백 (v52: 경유지 포함)
         let data = null;
-        try { data = await fetchOsrm(OSRM_PRIMARY, origin, dest); } catch (e) { data = null; }
+        try { data = await fetchOsrm(OSRM_PRIMARY, origin, dest, wps); } catch (e) { data = null; }
         if (!data || data.code !== 'Ok' || !data.routes || !data.routes.length) {
-          data = await fetchOsrm(OSRM_FALLBACK, origin, dest);
+          data = await fetchOsrm(OSRM_FALLBACK, origin, dest, wps);
         }
         if (!data || data.code !== 'Ok' || !data.routes || !data.routes.length) {
           throw new Error('경로를 찾지 못했습니다' + (data && data.code ? ' (' + data.code + ')' : ''));
@@ -2073,6 +2140,8 @@
       S.routeSource = route.routeSource;
       route.originWasFallback = (S.pos.source !== 'gps');
       route.dest = dest;
+      route.via = wps.slice();
+      route.viaCount = wps.length;
       S.route = route;
       S.progress = 0;
       S.navActive = true;
@@ -2099,6 +2168,7 @@
         } catch (e) { /* noop */ }
       }
       fitRoute(route);
+      drawWaypointMarkers();
       // 출발 멘트를 먼저 시작해 보호 가드를 세운 뒤 턴 카드·첫 회전 안내를 검사 (첫 회전 안내가 멘트를 끊지 않게)
       if (!S.sim.on && !opts.noStartVoice) announceStartVoice(route);
       updateTurnCard();
@@ -2127,11 +2197,25 @@
     }
   }
 
+  // v52: 경유지 중 이미 지나간 곳(현재 진행거리 이전)을 제외한 나머지 — 자동 재탐색 시 되돌아가지 않게
+  function remainingWaypoints() {
+    if (!WP_LIST.length) return [];
+    if (!S.route || !S.route.line || !S.route.cum || !S.route.via || !S.route.via.length) return WP_LIST.slice();
+    const out = [];
+    for (let i = 0; i < WP_LIST.length; i++) {
+      const w = WP_LIST[i];
+      const p = projectToLine(w.lat, w.lng, S.route.line, S.route.cum);
+      const passed = (p && p.lateral <= 120 && p.dist <= S.progress + 30);
+      if (!passed) out.push(w);
+    }
+    return out;
+  }
+
   async function rerouteFromHere(lat, lng) {
     if (S.rerouting || !S.destination) return;
     S.rerouting = true;
     try {
-      await computeRoute(S.destination, { lat: lat, lng: lng });
+      await computeRoute(S.destination, { lat: lat, lng: lng }, { waypoints: remainingWaypoints() });
     } finally { S.rerouting = false; }
   }
 
@@ -2336,47 +2420,59 @@
     if (changed) paintRouteArrows(S.arrowOverlay);
   }
 
-  // 화살표를 현재 지도 화면 픽셀 위치에 배치(웹 메르카토르 = 네이버 지도 EPSG3857와 동일)
+  // v52: 화살표 판 좌표 = 네이버 지도 투영(fromCoordToOffset)을 그대로 사용.
+  //  같은 overlayLayer 판(z=101)에 그리는 파란 경로선 SVG path 와 완전히 같은 좌표계 → 판 이동량·map.setSize·2D↔3D 와 무관하게 오차 0
+  function arrowPanePoint(proj, lat, lng) {
+    if (proj && typeof proj.fromCoordToOffset === 'function') {
+      try {
+        const p = proj.fromCoordToOffset(new naver.maps.LatLng(lat, lng));
+        if (p && isFinite(p.x) && isFinite(p.y)) return { x: p.x, y: p.y };
+      } catch (e) { /* 폴백 */ }
+    }
+    return null;
+  }
+
+  // 화살표를 현재 지도 화면 픽셀 위치에 배치
   function paintRouteArrows(ov) {
     if (!ov || !ov._el || !S.map || S.mapFailed) return;
     const z = S.map.getZoom();
     if (S.route && S.arrowZoom !== z) { layoutRouteArrows(true); return; }
     const items = S.arrowItems, nodes = S.arrowNodes;
     if (!items.length) return;
+    let proj = null;
+    try { if (typeof S.map.getProjection === 'function') proj = S.map.getProjection(); } catch (e) { proj = null; }
     const c = S.map.getCenter();
     const frame = S.frame || { W: window.innerWidth, H: window.innerHeight, px: window.innerWidth / 2, py: window.innerHeight * CAR_PIVOT.y, M: 0 };
-    const W = frame.W, H = frame.H, M = frame.M;
-    // 네이버 지도는 이동·확대 시 overlayLayer 판 전체를 left/top/transform으로 옮긴다 → 판의 현재 원점만큼 보정
-    // (지도가 CSS rotate된 상태라 getBoundingClientRect는 회전 AABB가 섞인다 → 레이아웃 값 offsetLeft/offsetTop을 사용)
+    // 폴백(투영 실패)용 판 이동량 보정
     const mapEl = $('map');
     const pane = ov._el.parentElement;
     let ox = 0, oy = 0;
     for (let e = pane; e && e !== mapEl; e = e.offsetParent) { ox += e.offsetLeft || 0; oy += e.offsetTop || 0; }
     const cw = llToWorld(c.lat(), c.lng(), z);
-    // 회전형 지도(#mapWrap rotate): 지도 로컬 중심 기준 (dx,dy) → 회전해 화면(뷰포트) 좌표로 보이는지 판정
-    const rot = S.mapRot * Math.PI / 180, cs = Math.cos(rot), sn = Math.sin(rot);
+    // v52: 3D 원근 역보정 — 기울인 평면(scale 1.6 · rotateX 38°)의 세로 압축을 화살표에만 상쇄해
+    //  2D·3D 모두 같은 크기·모양의 화살촉이 된다 (중심 좌표는 그대로 → 파란선 정중앙 유지)
+    const inv = S.tiltApplied
+      ? ' scale(' + (1 / TILT.scale).toFixed(4) + ', ' + (1 / (TILT.scale * TILT_COS)).toFixed(4) + ')'
+      : '';
     for (let i = 0; i < items.length; i++) {
       const it = items[i], el = nodes[i];
       if (!el) continue;
-      let vis = it.on;
-      let x = 0, y = 0;
-      if (vis) {
-        const w = llToWorld(it.lat, it.lng, z);
-        const dx = w.x - cw.x, dy = w.y - cw.y; // 지도 중심 기준 로컬 픽셀
-        const sx = frame.px + dx * cs - dy * sn, sy = frame.py + dx * sn + dy * cs; // 화면(뷰포트) 기준
-        vis = sx > -16 && sx < W + 16 && sy > -16 && sy < H + 16;
-        x = Math.round((M / 2 + dx - ox) * 10) / 10; // overlayLayer 판 로컬 좌표 (회전과 무관하게 지도와 함께 돈다)
-        y = Math.round((M / 2 + dy - oy) * 10) / 10;
-      }
-      if (!vis) {
+      // 화면 밖 화살표는 #map overflow:hidden 으로 잘림 — 3D 에선 2D 회전 공식으로 가리면 보이는 화살표가 사라져 버림
+      if (!it.on) {
         if (el._vis !== false) { el.style.display = 'none'; el._vis = false; }
         continue;
       }
+      let pt = arrowPanePoint(proj, it.lat, it.lng);
+      if (!pt) {
+        const w = llToWorld(it.lat, it.lng, z);
+        pt = { x: frame.M / 2 + (w.x - cw.x) - ox, y: frame.M / 2 + (w.y - cw.y) - oy };
+      }
+      const x = Math.round(pt.x * 10) / 10, y = Math.round(pt.y * 10) / 10;
       if (el._vis !== true) { el.style.display = ''; el._vis = true; }
       const deg = Math.round(it.deg * 10) / 10;
-      if (el._tx !== x || el._ty !== y || el._deg !== deg) {
-        el._tx = x; el._ty = y; el._deg = deg;
-        el.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) rotate(' + deg + 'deg)';
+      if (el._tx !== x || el._ty !== y || el._deg !== deg || el._inv !== inv) {
+        el._tx = x; el._ty = y; el._deg = deg; el._inv = inv;
+        el.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)' + inv + ' rotate(' + deg + 'deg)';
       }
     }
   }
@@ -3560,6 +3656,12 @@
 
   function updateBottomBar() {
     if (!$('bottomBar')) return;
+    const viaEl = $('barVia');
+    if (viaEl) {
+      const vn = WP_LIST.length;
+      viaEl.classList.toggle('hidden', vn === 0);
+      if (vn) viaEl.textContent = '경유 ' + vn + '곳';
+    }
     if (!S.route || !S.navActive) {
       $('barArrive').textContent = '--:--';
       $('barMin').textContent = '--분';
@@ -4012,6 +4114,7 @@
     closeFavPanel();
     closeParkPanel();
     closeChargePanel();
+    closeWpPanel();
     $('drawer').classList.remove('hidden');
     $('drawerMask').classList.remove('hidden');
     showPanel(panel || 'settings');
@@ -4062,6 +4165,13 @@
     S.destination = null;
     S.route = null;
     S.progress = 0;
+    // v52: 안내 종료 시 경유지 자동 초기화 (메모리 전용 · localStorage 저장 안 함)
+    clearTimeout(S.wpRecomputeTimer);
+    WP_LIST = [];
+    resetWpAddForm();
+    renderWaypoints();
+    drawWaypointMarkers();
+    closeWpPanel();
     S.progDrawn = -1;
     S.roadGeo = null;
     S.shopToken++;
@@ -4096,7 +4206,7 @@
   }
 
   function setSidebarCollapsed(on) {
-    if (on) { closeFavPanel(); closeParkPanel(); closeChargePanel(); }
+    if (on) { closeFavPanel(); closeParkPanel(); closeChargePanel(); closeWpPanel(); }
     S.sbCollapsed = !!on;
     document.body.classList.toggle('sb-collapsed', S.sbCollapsed);
     const ex = $('btnExpand');
@@ -4900,7 +5010,236 @@
     p.classList.add('hidden');
     if (b) { b.classList.remove('active'); b.setAttribute('aria-expanded', 'false'); }
   }
-  function toggleFavPanel() { if (favIsOpen()) closeFavPanel(); else { closeParkPanel(); closeChargePanel(); openFavPanel(); } }
+  function toggleFavPanel() { if (favIsOpen()) closeFavPanel(); else { closeParkPanel(); closeChargePanel(); closeWpPanel(); openFavPanel(); } }
+
+  /* ---------------- 🛣️ 경유지 (v52 · 최대 5곳 · 추가·제거·▲▼ 순서 이동 · localStorage 저장 안 함) ---------------- */
+  function wpIsOpen() { const p = $('wpPanel'); return !!p && !p.classList.contains('hidden'); }
+
+  function wpBadgeUpdate() {
+    const b = $('wpBadge');
+    if (!b) return;
+    const n = WP_LIST.length;
+    b.classList.toggle('hidden', n === 0);
+    b.textContent = String(n);
+  }
+
+  function renderWaypoints() {
+    const box = $('wpList');
+    if (box) {
+      box.innerHTML = '';
+      if (!WP_LIST.length) {
+        box.innerHTML = '<div class="wp-empty">등록된 경유지가 없습니다.<br>아래 <b>＋ 경유지 추가</b>로 최대 <b>5곳</b>까지 넣을 수 있습니다.</div>';
+      } else {
+        WP_LIST.forEach((w, i) => {
+          const row = document.createElement('div');
+          row.className = 'fp-item wp-item';
+          const go = document.createElement('button');
+          go.type = 'button'; go.className = 'wp-go'; go.dataset.act = 'go'; go.dataset.idx = String(i);
+          go.title = w.name + ' 위치 보기';
+          go.innerHTML = '<span class="wp-num">' + (i + 1) + '</span><span class="fp-txt"><b>' + esc(w.name) + '</b>' +
+            (w.sub ? '<small>' + esc(w.sub) + '</small>' : '') + '</span>';
+          row.appendChild(go);
+          const ctl = document.createElement('div');
+          ctl.className = 'fp-ctl';
+          const mk = (act, txt, label, cls) => {
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = cls || 'fp-mv'; b.dataset.act = act; b.dataset.idx = String(i);
+            b.textContent = txt; b.title = label; b.setAttribute('aria-label', w.name + ' ' + label);
+            return b;
+          };
+          const up = mk('up', '▲', '위로 이동');
+          const dn = mk('down', '▼', '아래로 이동');
+          const del = mk('del', '−', '제거', 'fp-del');
+          if (i === 0) up.disabled = true;
+          if (i === WP_LIST.length - 1) dn.disabled = true;
+          ctl.appendChild(up); ctl.appendChild(dn); ctl.appendChild(del);
+          row.appendChild(ctl);
+          box.appendChild(row);
+        });
+      }
+    }
+    const n = WP_LIST.length, full = n >= WP_MAX;
+    if ($('wpCount')) $('wpCount').textContent = n + ' / ' + WP_MAX;
+    if ($('wpFull')) $('wpFull').classList.toggle('hidden', !full);
+    if ($('wpAdd')) { $('wpAdd').disabled = full; $('wpAdd').classList.toggle('hidden', full); }
+    if ($('wpClear')) $('wpClear').disabled = n === 0;
+    if ($('wpApply')) $('wpApply').disabled = n === 0;
+    wpBadgeUpdate();
+    updateBottomBar();
+  }
+
+  function wpFocus(i) {
+    const w = WP_LIST[i];
+    if (!w || !S.map || S.mapFailed) return;
+    S.follow = false;
+    updateRecenter();
+    const z = Math.max(S.map.getZoom() || 15, 15);
+    mapSetViewAt(w.lat, w.lng, z, window.innerWidth / 2, window.innerHeight / 2);
+  }
+
+  function onWpListClick(e) {
+    const b = (e.target && e.target.closest) ? e.target.closest('button[data-act]') : null;
+    if (!b || b.disabled) return;
+    const i = parseInt(b.dataset.idx, 10);
+    const w = WP_LIST[i];
+    if (!w) return;
+    const act = b.dataset.act;
+    if (act === 'go') { wpFocus(i); return; }
+    if (act === 'up' && i > 0) WP_LIST.splice(i - 1, 0, WP_LIST.splice(i, 1)[0]);
+    else if (act === 'down' && i < WP_LIST.length - 1) WP_LIST.splice(i + 1, 0, WP_LIST.splice(i, 1)[0]);
+    else if (act === 'del') { WP_LIST.splice(i, 1); toast('"' + w.name + '" 경유지를 제거했습니다', 1500); }
+    else return;
+    renderWaypoints();
+    drawWaypointMarkers();
+    positionWpPanel();
+    scheduleWpRecompute();
+  }
+
+  function positionWpPanel() {
+    const p = $('wpPanel'), b = $('btnWaypoints');
+    if (!p || p.classList.contains('hidden') || !b) return;
+    const r = b.getBoundingClientRect();
+    const vh = window.innerHeight || 600;
+    const ph = Math.min(p.scrollHeight || 0, vh - 16);
+    p.style.top = Math.round(Math.max(8, Math.min(r.top - 10, vh - ph - 8))) + 'px';
+  }
+
+  function resetWpAddForm() {
+    S.wpPick = null; S.wpSeq++;
+    clearTimeout(S.wpTimer);
+    const fm = $('wpAddForm'), ab = $('wpAdd');
+    const t = $('wpSearchInput'), r = $('wpSearchResults');
+    if (fm) fm.classList.add('hidden');
+    if (ab && WP_LIST.length < WP_MAX) ab.classList.remove('hidden');
+    if (t) t.value = '';
+    if (r) { r.classList.add('hidden'); r.innerHTML = ''; }
+  }
+
+  function openWpAddForm() {
+    if (WP_LIST.length >= WP_MAX) { toast('경유지는 최대 ' + WP_MAX + '곳까지 추가할 수 있습니다', 1800); return; }
+    resetWpAddForm();
+    const fm = $('wpAddForm'), ab = $('wpAdd');
+    if (!fm) return;
+    if (ab) ab.classList.add('hidden');
+    fm.classList.remove('hidden');
+    positionWpPanel();
+    setTimeout(() => { try { $('wpSearchInput').focus(); } catch (e) { /* noop */ } }, 60);
+  }
+
+  function wpSearchRun(q) {
+    const box = $('wpSearchResults');
+    if (!box) return;
+    q = (q || '').trim();
+    const seq = ++S.wpSeq;
+    if (!q) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.classList.remove('hidden');
+    box.innerHTML = '<div class="fp-hint">검색 중…</div>';
+    positionWpPanel();
+    searchPlaces(q).then((list) => {
+      if (seq !== S.wpSeq) return;
+      if (!list.length) {
+        box.innerHTML = '<div class="fp-hint">"' + esc(q) + '" 검색 결과가 없습니다. 다른 이름으로 찾아보세요.</div>';
+        positionWpPanel();
+        return;
+      }
+      box.innerHTML = '';
+      list.slice(0, 6).forEach((r) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'fp-result';
+        b.innerHTML = '<b>' + esc(r.name) + '</b><span>' + esc(r.sub || '') + '</span>';
+        b.addEventListener('click', () => wpAddPlace(r));
+        box.appendChild(b);
+      });
+      positionWpPanel();
+    });
+  }
+
+  function wpAddPlace(r) {
+    if (!r) return;
+    if (WP_LIST.length >= WP_MAX) { toast('경유지는 최대 ' + WP_MAX + '곳까지 추가할 수 있습니다', 1800); return; }
+    const nm = String(r.name || '경유지').slice(0, 30);
+    WP_LIST.push({ name: nm, sub: String(r.sub || '').slice(0, 80), lat: +r.lat, lng: +r.lng });
+    resetWpAddForm();
+    renderWaypoints();
+    drawWaypointMarkers();
+    positionWpPanel();
+    toast('경유지 ' + WP_LIST.length + '곳 · "' + nm.slice(0, 18) + '" 추가', 1500);
+    scheduleWpRecompute();
+  }
+
+  function wpClearAll() {
+    if (!WP_LIST.length) return;
+    const had = WP_LIST.length;
+    WP_LIST = [];
+    resetWpAddForm();
+    renderWaypoints();
+    drawWaypointMarkers();
+    positionWpPanel();
+    toast('경유지 ' + had + '곳을 모두 삭제했습니다', 1600);
+    scheduleWpRecompute();
+  }
+
+  // 추가·제거·순서 이동 뒤 목적지가 있으면 잠깐 모아서 자동 재계산
+  function scheduleWpRecompute() {
+    if (!S.destination) return;
+    clearTimeout(S.wpRecomputeTimer);
+    S.wpRecomputeTimer = setTimeout(() => { applyWaypoints(true); }, 280);
+  }
+
+  function applyWaypoints(silent) {
+    if (!S.destination) {
+      if (!silent) {
+        toast('먼저 목적지를 선택하세요 — 목적지를 정하면 경유지가 자동 적용됩니다', 2400);
+        openDrawer('search');
+      }
+      return;
+    }
+    const wps = WP_LIST.length ? remainingWaypoints() : [];
+    computeRoute(S.destination, null, { noStartVoice: true, waypoints: wps });
+  }
+
+  function openWpPanel() {
+    const p = $('wpPanel'), b = $('btnWaypoints');
+    if (!p) return;
+    resetWpAddForm();
+    renderWaypoints();
+    p.classList.remove('hidden');
+    if (b) { b.classList.add('active'); b.setAttribute('aria-expanded', 'true'); }
+    positionWpPanel();
+  }
+  function closeWpPanel() {
+    const p = $('wpPanel'), b = $('btnWaypoints');
+    if (!p) return;
+    if (!p.classList.contains('hidden')) resetWpAddForm();
+    p.classList.add('hidden');
+    if (b) { b.classList.remove('active'); b.setAttribute('aria-expanded', 'false'); }
+  }
+  function toggleWpPanel() { if (wpIsOpen()) closeWpPanel(); else { closeFavPanel(); closeParkPanel(); closeChargePanel(); openWpPanel(); } }
+
+  function drawWaypointMarkers() {
+    if (S.wpMarkers && S.wpMarkers.length) {
+      for (let i = 0; i < S.wpMarkers.length; i++) { try { S.wpMarkers[i].setMap(null); } catch (e) { /* noop */ } }
+    }
+    S.wpMarkers = [];
+    if (!S.map || S.mapFailed || !window.naver || !naver.maps) return;
+    for (let i = 0; i < WP_LIST.length; i++) {
+      const w = WP_LIST[i];
+      try {
+        const mk = new naver.maps.Marker({
+          position: toLatLng(w.lat, w.lng), map: S.map, icon: wpIcon(i + 1), zIndex: 790
+        });
+        const nm = w.name || ('경유지 ' + (i + 1));
+        const sub = w.sub || '';
+        naver.maps.Event.addListener(mk, 'click', () => {
+          if (!S.infoWin) return;
+          S.infoWin.setContent('<div class="pop"><b>' + esc(nm) + '</b><div class="pop-sub">경유지 ' + (i + 1) + (sub ? ' · ' + esc(sub) : '') + '</div></div>');
+          S.infoWin.open(S.map, mk);
+        });
+        S.wpMarkers.push(mk);
+      } catch (e) { /* noop */ }
+    }
+  }
+
 
   /* ---------------- 🅿️ 주변 공영주차장 (카카오 Places · 거리순) ---------------- */
   function parkingOrigin() {
@@ -4998,6 +5337,7 @@
     if (!p) return;
     if (favIsOpen()) closeFavPanel();
     closeChargePanel();
+    closeWpPanel();
     p.classList.remove('hidden');
     if (b) { b.classList.add('active'); b.setAttribute('aria-expanded', 'true'); }
     positionParkPanel();
@@ -5147,6 +5487,7 @@
     if (!p) return;
     if (favIsOpen()) closeFavPanel();
     closeParkPanel();
+    closeWpPanel();
     p.classList.remove('hidden');
     if (b) { b.classList.add('active'); b.setAttribute('aria-expanded', 'true'); }
     positionChargePanel();
@@ -5468,6 +5809,23 @@
     $('btnFavHome').addEventListener('click', () => startFav('home'));
     $('btnFavorites').addEventListener('click', toggleFavPanel);
     $('favClose').addEventListener('click', closeFavPanel);
+    // 🛣️ v52: 경유지 패널 (최대 5곳 · 추가·제거·▲▼ 순서 이동)
+    $('btnWaypoints').addEventListener('click', toggleWpPanel);
+    $('wpClose').addEventListener('click', closeWpPanel);
+    $('wpList').addEventListener('click', onWpListClick);
+    $('wpAdd').addEventListener('click', openWpAddForm);
+    $('wpAddCancel').addEventListener('click', () => { resetWpAddForm(); positionWpPanel(); });
+    $('wpClear').addEventListener('click', wpClearAll);
+    $('wpApply').addEventListener('click', () => applyWaypoints(false));
+    $('wpSearchInput').addEventListener('input', () => {
+      clearTimeout(S.wpTimer);
+      const v = $('wpSearchInput').value;
+      if (!v.trim()) { S.wpSeq++; $('wpSearchResults').classList.add('hidden'); return; }
+      S.wpTimer = setTimeout(() => wpSearchRun(v), 180);
+    });
+    $('wpSearchInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(S.wpTimer); wpSearchRun($('wpSearchInput').value); }
+    });
     $('btnParking').addEventListener('click', toggleParkPanel);
     $('parkClose').addEventListener('click', closeParkPanel);
     $('parkList').addEventListener('click', (e) => {
@@ -5497,6 +5855,7 @@
     document.addEventListener('pointerdown', (e) => {
       const t = e.target;
       if (favIsOpen() && !(($('favPanel') && $('favPanel').contains(t)) || ($('btnFavorites') && $('btnFavorites').contains(t)))) closeFavPanel();
+      if (wpIsOpen() && !(($('wpPanel') && $('wpPanel').contains(t)) || ($('btnWaypoints') && $('btnWaypoints').contains(t)))) closeWpPanel();
       if (parkIsOpen() && !(($('parkPanel') && $('parkPanel').contains(t)) || ($('btnParking') && $('btnParking').contains(t)))) closeParkPanel();
       if (chargeIsOpen() && !(($('chargePanel') && $('chargePanel').contains(t)) || ($('btnChargers') && $('btnChargers').contains(t)))) closeChargePanel();
     });
@@ -5504,6 +5863,7 @@
       positionFavPanel();
       positionParkPanel();
       positionChargePanel();
+      positionWpPanel();
       if (!S.frame) return;
       layoutMapFrame();
       if (!S.map || S.mapFailed) return;
@@ -5615,7 +5975,7 @@
     });
     window.addEventListener('online', () => { if (S.remoteOn) { remoteConnect(); remotePollSoon(0); } });
 
-    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeParkPanel(); closeChargePanel(); } });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeParkPanel(); closeChargePanel(); closeWpPanel(); } });
   }
 
   /* ---------------- 시작 ---------------- */
@@ -5647,6 +6007,7 @@
     setVoiceVol(S.voiceVol); // v37: 저장된 안내 음량을 슬라이더 UI·GainNode 에 반영
     window.__nav = S;
     window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime, dedup: dedupCameras }; // v37 진단용 · v40 통과 차임 · v48 60m 중복 병합
+    window.__navWp = { get list() { return WP_LIST; }, max: WP_MAX, markers: () => S.wpMarkers.length, drawMarkers: drawWaypointMarkers, render: renderWaypoints, kmUrl: kmDirectionsUrl, parseKakao: parseKakaoRoute, parseOsrm: parseRoute, remaining: remainingWaypoints, apply: applyWaypoints, addPlace: wpAddPlace, paintArrows: paintRouteArrows, layoutArrows: layoutRouteArrows }; // v52 경유지·화살표 진단·검증용
     window.__navSz = { buildSchoolZones: buildSchoolZones, findSchoolZone: findSchoolZone, updateSchoolZoneHud: updateSchoolZoneHud, drawSchoolZoneLines: drawSchoolZoneLines, clearSchoolZoneLines: clearSchoolZoneLines }; // v47 진단·검증용
   }
 
