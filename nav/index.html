@@ -9,7 +9,7 @@
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="leaflet/leaflet.css">
 <link rel="stylesheet" href="maplibre/maplibre-gl.css">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body class="theme-light">
 
@@ -133,11 +133,19 @@
 <!-- 좌하단: 데이터 상태 -->
 <div id="statusLine" class="status-line">카메라 데이터 불러오는 중…</div>
 
-<!-- 시작 카드 (오디오 언락) -->
-<div id="startCard" class="start-card">
-  <div class="start-title">🚗 테슬라 웹 내비</div>
-  <div class="start-sub">버튼을 누르면 음성 안내와 위치 추적이 시작됩니다.</div>
-  <button id="btnStart" class="btn-start">▶ 안내 시작</button>
+<!-- 첫 화면: 목적지 검색창 + 자동완성 -->
+<div id="startSearch" class="start-search hidden">
+  <div class="ss-title">🚗 어디로 갈까요?</div>
+  <div class="ss-inputrow">
+    <svg viewBox="0 0 24 24" class="ic ss-ic"><circle cx="11" cy="11" r="6.5"/><path d="M16 16 L21 21"/></svg>
+    <input id="ssInput" type="search" placeholder="목적지 검색 (예: 부산역, 동래역)" autocomplete="off" enterkeyhint="search">
+    <button id="ssBtn" class="ss-btn">검색</button>
+  </div>
+  <div id="ssResults" class="ss-results hidden"></div>
+  <div class="ss-quick">
+    <button class="ss-chip" data-fav="home">🏠 우리집</button>
+    <button class="ss-chip" data-fav="work">🏢 원타워</button>
+  </div>
 </div>
 
 <!-- 속도 초과 전체 화면 빨간 테두리 -->
@@ -241,6 +249,6 @@
 <script src="leaflet/leaflet.js"></script>
 <script src="maplibre/maplibre-gl.js"></script>
 <script src="maplibre/leaflet-maplibre-gl.js"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

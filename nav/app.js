@@ -48,6 +48,7 @@
     voiceOn: true, camShow: true,
     audioCtx: null, audioUnlocked: false,
     sim: { on: false, s: 0, speed: 50, last: 0, timer: null },
+    ss: { timer: null, seq: 0 },
     ann: { man: new Set(), cam: new Set(), over: new Set(), arrived: false },
     offRouteSince: 0, rerouting: false,
     geoDenied: false, lastGeo: null, moveTimer: null,
@@ -562,7 +563,11 @@
     } catch (e) { /* noop */ }
   }
 
-  function hideStartCard() { $('startCard').classList.add('hidden'); }
+  function hideStartCard() {
+    const el = $('startSearch');
+    if (el) el.classList.add('hidden');
+    clearTimeout(S.ss.timer);
+  }
 
   /* ---------------- 경로 계산 · 해석 ---------------- */
   function describeManeuver(m) {
@@ -675,9 +680,11 @@
     return res.json();
   }
 
-  async function computeRoute(dest, origin) {
+  async function computeRoute(dest, origin, opts) {
+    opts = opts || {};
     origin = origin || { lat: S.pos.lat, lng: S.pos.lng };
     S.destination = dest;
+    hideStartCard();
     setStatus('경로 계산 중…');
     try {
       let data = null;
@@ -707,6 +714,13 @@
       updateTurnCard();
       updateBottomBar();
       updateCameraHud(S.sim.on ? S.sim.speed : S.pos.speed);
+      if (opts.followNow) {
+        // 검색 결과 선택 즉시: 클로즈업 추종 뷰로 바로 진입
+        S.follow = true;
+        S.userZoom = null;
+        updateRecenter();
+        applyFollowView(S.pos.lat, S.pos.lng, drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed));
+      }
       setStatus('경로 완료 · 경로 주변 카메라 불러오는 중…');
       loadRouteCameras(route);
       if (!S.sim.on) speak('경로를 안내합니다. ' + (dest.name || '목적지') + '까지 ' + fmtDist(route.totalDist) + '입니다.');
@@ -1601,22 +1615,71 @@
     }
   }
 
+  /* ---------------- 첫 화면 목적지 검색 (자동완성) ---------------- */
+  function hasUrlDest() {
+    const p = new URLSearchParams(location.search);
+    const la = parseFloat(p.get('lat')), ln = parseFloat(p.get('lng'));
+    return (isFinite(la) && isFinite(ln)) || !!((p.get('q') || '').trim());
+  }
+
+  function ssRun(q) {
+    const box = $('ssResults');
+    if (!box) return;
+    q = (q || '').trim();
+    const seq = ++S.ss.seq;
+    if (q.length < 1) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    box.classList.remove('hidden');
+    box.innerHTML = '<div class="ss-hint">검색 중…</div>';
+    searchPlaces(q).then((list) => {
+      if (seq !== S.ss.seq) return;
+      if (!list.length) { box.innerHTML = '<div class="ss-hint">"' + esc(q) + '" 검색 결과가 없습니다. 다른 이름으로 찾아보세요.</div>'; return; }
+      box.innerHTML = '';
+      list.slice(0, 8).forEach((r) => {
+        const b = document.createElement('button');
+        b.className = 'ss-result';
+        b.innerHTML = '<b>' + esc(r.name) + '</b><span>' + esc(r.sub || '') + '</span>';
+        b.addEventListener('click', () => ssPick(r));
+        box.appendChild(b);
+      });
+    });
+  }
+
+  function ssPick(r) {
+    unlockAudio();
+    hideStartCard();
+    computeRoute({ name: r.name, lat: r.lat, lng: r.lng, sub: r.sub }, null, { followNow: true });
+  }
+
+  function bindStartSearch() {
+    const inp = $('ssInput'), btn = $('ssBtn');
+    if (!inp) return;
+    inp.addEventListener('input', () => {
+      clearTimeout(S.ss.timer);
+      const v = inp.value;
+      if (!v.trim()) { S.ss.seq++; $('ssResults').classList.add('hidden'); return; }
+      S.ss.timer = setTimeout(() => ssRun(v), 250);
+    });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(S.ss.timer); ssRun(inp.value); }
+    });
+    if (btn) btn.addEventListener('click', () => { clearTimeout(S.ss.timer); ssRun(inp.value); try { inp.focus(); } catch (e) { /* noop */ } });
+    document.querySelectorAll('.ss-chip').forEach((b) => b.addEventListener('click', () => { unlockAudio(); startFav(b.dataset.fav); }));
+  }
+
   /* ---------------- 즐겨찾기 ---------------- */
   function startFav(key) {
     const f = FAVS[key];
     if (!f) return;
-    computeRoute({ name: f.name, lat: f.lat, lng: f.lng });
+    unlockAudio();
+    hideStartCard();
+    computeRoute({ name: f.name, lat: f.lat, lng: f.lng }, null, { followNow: true });
     closeDrawer();
   }
 
   /* ---------------- 이벤트 연결 ---------------- */
   function bindUI() {
-    $('btnStart').addEventListener('click', () => {
-      unlockAudio();
-      hideStartCard();
-      speak('음성 안내를 시작합니다.', true);
-    });
     document.addEventListener('pointerdown', unlockAudio, { once: true });
+    bindStartSearch();
 
     $('btnSearch').addEventListener('click', () => openDrawer('search'));
     $('btnMore').addEventListener('click', () => openDrawer('settings'));
@@ -1684,7 +1747,13 @@
     updateRecenter();
     loadIndex();
     startGeo();
-    handleUrlParams();
+    if (hasUrlDest()) {
+      $('startSearch').classList.add('hidden');
+      handleUrlParams();
+    } else {
+      $('startSearch').classList.remove('hidden');
+      setTimeout(() => { try { $('ssInput').focus(); } catch (e) { /* noop */ } }, 180);
+    }
     setInterval(updateBottomBar, 15000);
     window.__nav = S;
   }

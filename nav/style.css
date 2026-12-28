@@ -120,7 +120,7 @@ body.sb-collapsed .sidebar { display: none; }
 .cam-warn-dist { font-size: 48px; font-weight: 900; letter-spacing: -1.5px; color: #17120a; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cam-warn-title { font-size: 23px; font-weight: 900; color: #1b1508; margin-top: 3px; white-space: nowrap; }
 .cam-warn-flag {
-  position: absolute; top: -13px; right: 18px; display: none;
+  position: absolute; bottom: -13px; right: 16px; display: none;
   padding: 4px 12px; border-radius: 11px; background: #e02424; color: #fff;
   font-size: 15px; font-weight: 900; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); white-space: nowrap;
 }
@@ -223,16 +223,50 @@ body.sb-collapsed .sidebar { display: none; }
   max-width: 40vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
-/* ---------- 시작 카드 ---------- */
-.start-card {
-  position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 600; text-align: center;
-  padding: 16px 26px 20px; border-radius: 24px; background: rgba(10, 14, 21, .96);
-  border: 1px solid rgba(56, 189, 248, .5); box-shadow: 0 12px 40px rgba(0, 0, 0, .6); min-width: 300px; max-width: calc(100vw - 24px);
-  color: #e8eef7;
+/* ---------- 첫 화면 목적지 검색창 + 자동완성 ---------- */
+.start-search {
+  position: fixed; left: 50%; top: 16%; transform: translateX(-50%); z-index: 600;
+  width: min(640px, calc(100vw - var(--sb-w) - 28px));
+  padding: 16px 16px 14px; border-radius: 24px;
+  background: rgba(20, 25, 34, .96); color: #e8eef7;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .07);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
-.start-title { font-size: 28px; font-weight: 900; }
-.start-sub { font-size: 15px; color: #9fb0c8; margin: 6px 0 12px; }
-.btn-start { width: 100%; height: 60px; border-radius: 18px; border: none; background: #2563eb; color: #fff; font-size: 24px; font-weight: 900; }
+.ss-title { font-size: 21px; font-weight: 900; padding: 2px 6px 10px; letter-spacing: -.3px; }
+.ss-inputrow {
+  display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 14px;
+  background: rgba(255, 255, 255, .09); border-radius: 16px; border: 1.5px solid rgba(255, 255, 255, .12);
+}
+.ss-inputrow:focus-within { border-color: #3b9bff; }
+.ss-ic { flex: none; color: #9fb0c8; }
+#ssInput {
+  flex: 1; min-width: 0; height: 52px; border: none; background: transparent; color: #fff;
+  font-size: 22px; font-weight: 700; outline: none; -webkit-user-select: text; user-select: text;
+}
+#ssInput::placeholder { color: #8b98ac; font-weight: 600; }
+.ss-btn {
+  flex: none; height: 48px; padding: 0 20px; border-radius: 12px; border: none;
+  background: var(--blue); color: #fff; font-size: 18px; font-weight: 800;
+}
+.ss-results {
+  margin-top: 8px; padding: 6px; border-radius: 14px; background: rgba(8, 12, 19, .92);
+  max-height: 336px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+  border: 1px solid rgba(255, 255, 255, .07);
+}
+.ss-result {
+  display: block; width: 100%; text-align: left; padding: 10px 12px; border-radius: 10px;
+  border: none; background: transparent; color: #fff;
+}
+.ss-result b { display: block; font-size: 19px; font-weight: 800; }
+.ss-result span { display: block; font-size: 13px; color: #9aa7ba; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ss-result:hover, .ss-result:active, .ss-result:focus { background: rgba(255, 255, 255, .1); outline: none; }
+.ss-hint { padding: 10px 12px; font-size: 15px; color: #9aa7ba; }
+.ss-quick { display: flex; gap: 8px; margin-top: 10px; }
+.ss-chip {
+  flex: 1; height: 52px; border-radius: 14px; border: none; background: rgba(255, 255, 255, .09);
+  color: #fff; font-size: 19px; font-weight: 800;
+}
+.ss-chip:active { background: rgba(255, 255, 255, .16); }
 
 /* ---------- 드로어 ---------- */
 .mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); z-index: 700; }
@@ -369,7 +403,7 @@ body.sb-collapsed .sidebar { display: none; }
   .cam-warn-badge { width: 52px; height: 52px; border-width: 5px; font-size: 21px; }
   .cam-warn-dist { font-size: 28px; }
   .cam-warn-title { font-size: 15px; }
-  .cam-warn-flag { font-size: 11px; top: -10px; right: 10px; padding: 2px 8px; }
+  .cam-warn-flag { font-size: 11px; bottom: -10px; right: 10px; padding: 2px 8px; }
   .overspeed-label { right: 50%; transform: translateX(50%); top: 8px; font-size: 15px; padding: 6px 12px; }
   .right-bar { right: 6px; width: 52px; padding: 4px; border-radius: 26px; }
   .rb-follow { width: 44px; height: 54px; border-radius: 22px; font-size: 12px; }
@@ -388,8 +422,12 @@ body.sb-collapsed .sidebar { display: none; }
   .sim-bar { left: calc(var(--sb-w) + 6px); bottom: 62px; font-size: 13px; gap: 4px; padding: 5px 7px; flex-wrap: wrap; max-width: calc(100vw - var(--sb-w) - 12px); }
   .sim-bar button { height: 36px; padding: 0 9px; font-size: 14px; }
   .status-line { display: none; }
-  .start-card { bottom: 58px; padding: 12px 18px 16px; }
-  .start-title { font-size: 22px; }
-  .btn-start { height: 54px; font-size: 21px; }
+  .start-search { top: 8px; left: calc(var(--sb-w) + 6px); right: 64px; transform: none; width: auto; padding: 12px 12px 10px; border-radius: 18px; }
+  .ss-title { font-size: 16px; padding-bottom: 8px; }
+  #ssInput { height: 44px; font-size: 17px; }
+  .ss-btn { height: 42px; padding: 0 14px; font-size: 15px; }
+  .ss-results { max-height: 240px; }
+  .ss-result b { font-size: 16px; }
+  .ss-chip { height: 44px; font-size: 16px; }
   #overspeedEdge { border-width: 9px; }
 }
