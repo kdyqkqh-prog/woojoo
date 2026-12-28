@@ -1108,6 +1108,13 @@
       if (v.seq !== my) return;
       v.startGuardUntil = 0; v.prio = 0; v.until = 0; v.curName = '';
     };
+    // 조각들을 미리 HTTP 캐시에 받아 두어 조각 사이 로딩 공백을 줄인다 (재생 아님 · fetch 만 · 단일 Audio 엘리먼트 유지)
+    try {
+      for (let i = 0; i < parts.length; i++) {
+        const u = clipUrl(parts[i]);
+        if (typeof fetch === 'function') fetch(u, { cache: 'force-cache' }).catch(() => { });
+      }
+    } catch (e) { /* noop */ }
     const step = (i) => {
       if (v.seq !== my) return; // 다른 안내(P1 등)나 정지로 중단됨
       if (i >= parts.length) { finish(); return; }
