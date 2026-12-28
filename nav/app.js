@@ -26,6 +26,8 @@
     map: null, naverReady: false, mapFailed: false, mapErrorMsg: '', tilesLoaded: false,
     trafficLayer: null, trafficOn: true, infoWin: null,
     routeCase: null, routeLine: null, routePassed: null,
+    arrowCls: null, arrowOverlay: null, arrowNodes: [], arrowItems: [],
+    arrowZoom: -1, arrowProg: -1, arrowSpacing: 0, arrowMinAhead: 0, arrowRoute: null, arrowZoomTimer: null,
     posMarker: null, destMarker: null,
     camMarkers: [], corridorMarkers: [],
     autoView: false, userZoom: null, userZooming: false,
@@ -261,6 +263,11 @@
     });
     naver.maps.Event.addListener(S.map, 'tilesloaded', () => { S.tilesLoaded = true; });
     naver.maps.Event.addListener(S.map, 'zoom_changed', onMapZoomChanged);
+    naver.maps.Event.addListener(S.map, 'zoom_changed', () => {
+      if (!S.route) return;
+      clearTimeout(S.arrowZoomTimer);
+      S.arrowZoomTimer = setTimeout(() => layoutRouteArrows(false), 90);
+    });
     naver.maps.Event.addListener(S.map, 'click', () => { if (S.infoWin) S.infoWin.close(); });
     setTimeout(() => {
       if (S.naverReady && !S.mapFailed && !S.tilesLoaded) setStatus('네이버 지도 타일 로딩 지연 — 네트워크 확인');
@@ -658,6 +665,24 @@
         }
       }
       junctions.sort((a, b) => a.dist - b.dist);
+      // 차선 안내(OSRM intersections[].lanes): 회전 지점 바로 그 교차로에 실제 lanes가 있을 때만 사용
+      let lanes = null;
+      const firstInt = (st.intersections && st.intersections[0]) || null;
+      const lastInt = (ints && ints.length) ? ints[ints.length - 1] : null;
+      if (firstInt && firstInt.lanes && firstInt.lanes.length &&
+          hav(firstInt.location[1], firstInt.location[0], m.location[1], m.location[0]) <= 15) {
+        lanes = firstInt.lanes;
+      } else if (lastInt && lastInt.lanes && lastInt.lanes.length &&
+          hav(lastInt.location[1], lastInt.location[0], m.location[1], m.location[0]) <= 35) {
+        lanes = lastInt.lanes;
+      }
+      if (lanes) {
+        lanes = lanes.filter((l) => l && typeof l === 'object').map((l) => ({
+          valid: !!l.valid,
+          ind: (Array.isArray(l.indications) ? l.indications : []).filter((t) => typeof t === 'string')
+        }));
+        if (!lanes.length) lanes = null;
+      }
       maneuvers.push({
         idx: i,
         dist: pm.dist,
@@ -669,6 +694,7 @@
         road: (st.name || prev.name || '').trim(),
         ref: st.ref || prev.ref || '',
         junctions: junctions,
+        lanes: lanes,
         shop: undefined
       });
     }
@@ -772,21 +798,22 @@
     if (S.routeLine) { try { S.routeLine.setMap(null); } catch (e) { /* noop */ } S.routeLine = null; }
     if (S.routePassed) { try { S.routePassed.setMap(null); } catch (e) { /* noop */ } S.routePassed = null; }
     S.progDrawn = -1;
+    S.arrowRoute = null;
     if (!S.map || S.mapFailed || !window.naver || !naver.maps) return;
     const rc = routeColors();
     try {
       const path = route.line.map((p) => toLatLng(p[0], p[1]));
-      // 굵고 선명한 경로선: 흰 외곽선 15px + 네비 블루 본선 10px, 지나간 구간은 차콜 회색 #3b4252
+      // 굵고 선명한 경로선: 흰 외곽선 18px + 네비 블루 본선 14px, 지나간 구간은 차콜 회색 #3b4252
       S.routeCase = new naver.maps.Polyline({
-        map: S.map, path: path, strokeColor: rc['case'], strokeWeight: 15, strokeOpacity: 0.98,
+        map: S.map, path: path, strokeColor: rc['case'], strokeWeight: 18, strokeOpacity: 0.98,
         strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 10
       });
       S.routeLine = new naver.maps.Polyline({
-        map: S.map, path: path, strokeColor: rc.line, strokeWeight: 10, strokeOpacity: 1,
+        map: S.map, path: path, strokeColor: rc.line, strokeWeight: 14, strokeOpacity: 1,
         strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 11
       });
       S.routePassed = new naver.maps.Polyline({
-        map: S.map, path: [], strokeColor: '#3b4252', strokeWeight: 10, strokeOpacity: 1,
+        map: S.map, path: [], strokeColor: '#3b4252', strokeWeight: 14, strokeOpacity: 1,
         strokeLineCap: 'round', strokeLineJoin: 'round', zIndex: 12
       });
     } catch (e) { console.warn('drawRoute failed', e); }
@@ -800,23 +827,203 @@
 
   // 지나간 경로 구간(#3b4252)을 현재 진행 지점까지 채운다.
   function updateRouteProgress() {
-    if (!S.route || !S.routePassed) return;
+    if (!S.route) return;
     const prog = clamp(S.progress, 0, S.route.totalDist);
     if (S.progDrawn === prog) return;
     S.progDrawn = prog;
-    if (prog < 1) { try { S.routePassed.setPath([]); } catch (e) { /* noop */ } return; }
-    const line = S.route.line, cum = S.route.cum;
-    let lo = 0, hi = cum.length - 1;
-    while (lo < hi - 1) {
-      const mid = (lo + hi) >> 1;
-      if (cum[mid] <= prog) lo = mid; else hi = mid;
+    if (S.routePassed) {
+      if (prog < 1) { try { S.routePassed.setPath([]); } catch (e) { /* noop */ } }
+      else {
+        const line = S.route.line, cum = S.route.cum;
+        let lo = 0, hi = cum.length - 1;
+        while (lo < hi - 1) {
+          const mid = (lo + hi) >> 1;
+          if (cum[mid] <= prog) lo = mid; else hi = mid;
+        }
+        const pts = line.slice(0, lo + 1);
+        const a = line[lo], b = line[hi];
+        const seg = cum[hi] - cum[lo];
+        const t = seg > 0 ? clamp((prog - cum[lo]) / seg, 0, 1) : 0;
+        pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        try { S.routePassed.setPath(pts.map((p) => toLatLng(p[0], p[1]))); } catch (e) { /* noop */ }
+      }
     }
-    const pts = line.slice(0, lo + 1);
-    const a = line[lo], b = line[hi];
-    const seg = cum[hi] - cum[lo];
-    const t = seg > 0 ? clamp((prog - cum[lo]) / seg, 0, 1) : 0;
-    pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
-    try { S.routePassed.setPath(pts.map((p) => toLatLng(p[0], p[1]))); } catch (e) { /* noop */ }
+    updateRouteArrows();
+  }
+
+  /* ---------------- 앞으로 갈 파란 경로선 위 진행 방향 화살표 ---------------- */
+  // 앞으로 갈 파란선(#0066ff) 위에만 작은 흰색 화살촉을 화면 픽셀 기준 일정 간격(≈66px: 줌 18·위도 35.3에서 약 32m)으로 얹는다.
+  // 지나간 차콜 구간(#3b4252)에는 표시하지 않고, 화면 밖 화살표는 숨긴다. DOM 노드는 최대 40개만 만들어 재사용.
+  const ARROW_MAX = 40;
+  const ARROW_SPACING_PX = 66;
+  const ARROW_MIN_AHEAD_PX = 36;
+  const ARROW_SVG = '<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">' +
+    '<path d="M6 1.4 L10.9 10.6 L6 8.3 L1.1 10.6 Z" fill="#ffffff" stroke="rgba(0,32,80,.6)" stroke-width="1.1" stroke-linejoin="round"/></svg>';
+
+  function arrowOverlayClass() {
+    if (S.arrowCls) return S.arrowCls;
+    function NavArrowOverlay() { naver.maps.OverlayView.call(this); }
+    NavArrowOverlay.prototype = Object.create(naver.maps.OverlayView.prototype);
+    NavArrowOverlay.prototype.constructor = NavArrowOverlay;
+    NavArrowOverlay.prototype.onAdd = function () {
+      let el = this._el;
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'rnav-arrows';
+        this._el = el;
+      }
+      const panes = this.getPanes();
+      if (panes && panes.overlayLayer && el.parentNode !== panes.overlayLayer) panes.overlayLayer.appendChild(el);
+    };
+    NavArrowOverlay.prototype.onRemove = function () {
+      if (this._el && this._el.parentNode) this._el.parentNode.removeChild(this._el);
+    };
+    NavArrowOverlay.prototype.draw = function () { paintRouteArrows(this); };
+    S.arrowCls = NavArrowOverlay;
+    return NavArrowOverlay;
+  }
+
+  function ensureArrowOverlay() {
+    if (S.arrowOverlay) return S.arrowOverlay;
+    if (!S.map || S.mapFailed || !window.naver || !naver.maps) return null;
+    try {
+      const ov = new (arrowOverlayClass())();
+      ov.setMap(S.map);
+      S.arrowOverlay = ov;
+      if (ov._el) {
+        for (let i = 0; i < S.arrowNodes.length; i++) {
+          if (S.arrowNodes[i].parentNode !== ov._el) ov._el.appendChild(S.arrowNodes[i]);
+        }
+      }
+      return ov;
+    } catch (e) { console.warn('arrow overlay init failed', e); return null; }
+  }
+
+  // 현재 줌·위도에서 화살표 간격(미터)과 현재 위치 마커 앞 최소 거리(미터)
+  function arrowMetrics(zoom, lat) {
+    const mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, zoom);
+    return {
+      spacing: clamp(ARROW_SPACING_PX * mpp, 6, 4000),
+      minAhead: clamp(ARROW_MIN_AHEAD_PX * mpp, 4, 3000)
+    };
+  }
+
+  function syncArrowNodes(n) {
+    const host = S.arrowOverlay && S.arrowOverlay._el;
+    while (S.arrowNodes.length < n) {
+      const el = document.createElement('div');
+      el.className = 'rnav-arr';
+      el.innerHTML = ARROW_SVG;
+      el.style.display = 'none';
+      el._vis = false;
+      if (host) host.appendChild(el);
+      S.arrowNodes.push(el);
+    }
+    while (S.arrowNodes.length > n) {
+      const el = S.arrowNodes.pop();
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    }
+  }
+
+  // 앞으로 갈 구간(현재 진행 지점 + minAhead 이후)에 화살표를 경로 거리 격자(k·간격)에 고정해 배치.
+  // 격자가 경로 시작점 기준이라 주행 중에도 화살표가 도로 위에서 미끄러지지 않는다.
+  function layoutRouteArrows(force) {
+    if (!S.route || !S.map || S.mapFailed || !window.naver || !naver.maps) return;
+    const zoom = S.map.getZoom();
+    const latRef = S.pos && S.pos.lat != null ? S.pos.lat : S.route.line[0][0];
+    const m = arrowMetrics(zoom, latRef);
+    const prog = clamp(S.progress, 0, S.route.totalDist);
+    if (!force && S.arrowZoom === zoom && S.arrowRoute === S.route && Math.abs(prog - S.arrowProg) < m.spacing * 0.45) {
+      syncRouteArrows();
+      return;
+    }
+    const ov = ensureArrowOverlay();
+    if (!ov) return;
+    S.arrowRoute = S.route;
+    S.arrowZoom = zoom;
+    S.arrowProg = prog;
+    S.arrowSpacing = m.spacing;
+    S.arrowMinAhead = m.minAhead;
+    const items = [];
+    const total = S.route.totalDist;
+    const spacing = m.spacing;
+    let k = Math.ceil((prog + m.minAhead) / spacing);
+    for (; k * spacing <= total - 2 && items.length < ARROW_MAX; k++) {
+      const s = k * spacing;
+      const p = pointAtDist(S.route, s);
+      const a = pointAtDist(S.route, Math.max(0, s - 4));
+      const b = pointAtDist(S.route, Math.min(total, s + 4));
+      const same = a.lat === b.lat && a.lng === b.lng;
+      items.push({ s: s, lat: p.lat, lng: p.lng, deg: same ? p.heading : bearing(a.lat, a.lng, b.lat, b.lng), on: true });
+    }
+    S.arrowItems = items;
+    syncArrowNodes(items.length);
+    paintRouteArrows(ov);
+  }
+
+  // 진행 지점이 지나간 화살표는 즉시 숨긴다(파란선 앞쪽에만 남김)
+  function syncRouteArrows() {
+    if (!S.route || !S.arrowItems.length) return;
+    const limit = S.progress + (S.arrowMinAhead || 0);
+    let changed = false;
+    for (let i = 0; i < S.arrowItems.length; i++) {
+      const it = S.arrowItems[i];
+      const on = it.s >= limit;
+      if (it.on !== on) { it.on = on; changed = true; }
+    }
+    if (changed) paintRouteArrows(S.arrowOverlay);
+  }
+
+  // 화살표를 현재 지도 화면 픽셀 위치에 배치(웹 메르카토르 = 네이버 지도 EPSG3857와 동일)
+  function paintRouteArrows(ov) {
+    if (!ov || !ov._el || !S.map || S.mapFailed) return;
+    const z = S.map.getZoom();
+    if (S.route && S.arrowZoom !== z) { layoutRouteArrows(true); return; }
+    const items = S.arrowItems, nodes = S.arrowNodes;
+    if (!items.length) return;
+    const c = S.map.getCenter();
+    const size = S.map.getSize ? S.map.getSize() : null;
+    const W = size && size.width ? size.width : window.innerWidth;
+    const H = size && size.height ? size.height : window.innerHeight;
+    const cw = llToWorld(c.lat(), c.lng(), z);
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i], el = nodes[i];
+      if (!el) continue;
+      let vis = it.on;
+      let x = 0, y = 0;
+      if (vis) {
+        const w = llToWorld(it.lat, it.lng, z);
+        x = Math.round((w.x - cw.x + W / 2) * 10) / 10;
+        y = Math.round((w.y - cw.y + H / 2) * 10) / 10;
+        vis = x > -16 && x < W + 16 && y > -16 && y < H + 16;
+      }
+      if (!vis) {
+        if (el._vis !== false) { el.style.display = 'none'; el._vis = false; }
+        continue;
+      }
+      if (el._vis !== true) { el.style.display = ''; el._vis = true; }
+      const deg = Math.round(it.deg * 10) / 10;
+      if (el._tx !== x || el._ty !== y || el._deg !== deg) {
+        el._tx = x; el._ty = y; el._deg = deg;
+        el.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) rotate(' + deg + 'deg)';
+      }
+    }
+  }
+
+  // 진행률 갱신 때 호출: 화살표 재배치가 필요하면 다시 계산, 아니면 보이기/숨김만 갱신
+  function updateRouteArrows() {
+    if (!S.route) return;
+    layoutRouteArrows(false);
+  }
+
+  function clearRouteArrows() {
+    S.arrowItems = [];
+    S.arrowZoom = -1;
+    S.arrowProg = -1;
+    S.arrowSpacing = 0;
+    S.arrowMinAhead = 0;
+    S.arrowRoute = null;
+    syncArrowNodes(0);
   }
 
   // 지도 위 빨간 ✕ 중간 교차로 마커는 제거됨 — ✕ 표시는 턴 카드 SVG 다이어그램·목록에만 표시
@@ -1125,6 +1332,74 @@
     return html;
   }
 
+  /* ---------------- 차선 안내 바 (OSRM intersections[].lanes — 실제 데이터 있을 때만) ---------------- */
+  const LANE_SHOW_DIST = 500; // 회전 지점 500m 앞부터 차선 안내 표시
+  const LANE_MAX = 8;         // 알약 폭이 넘치지 않게 동시에 그리는 차선 상한
+  let laneBarKey = '';
+
+  function hideLaneBar() {
+    const bar = $('laneBar');
+    if (bar) bar.classList.add('hidden');
+  }
+
+  function laneIndSet(lane) {
+    const set = new Set();
+    const ind = (lane && lane.ind) || [];
+    for (let i = 0; i < ind.length; i++) set.add(ind[i]);
+    return set;
+  }
+
+  // OSRM lanes[].indications → 24×40 차선 화살표 SVG path (한 차선에 여러 방향이면 합쳐서 그림)
+  function laneGlyphPaths(lane) {
+    const s = laneIndSet(lane);
+    const st = s.has('straight') || s.has('none') || s.size === 0;
+    const lt = s.has('left') || s.has('slight left') || s.has('sharp left');
+    const rt = s.has('right') || s.has('slight right') || s.has('sharp right');
+    const ut = s.has('uturn');
+    const P = [];
+    if (ut) return ['M17 38 V17 Q17 9 11.5 9 Q6 9 6 17 V28', 'M1 23 L6 29 L11 23'];
+    if (st) P.push('M12 38 V10 M6.5 15.5 L12 9 L17.5 15.5');
+    if (lt || rt) {
+      if (!st) P.push('M12 38 V25');
+      if (lt && rt) {
+        P.push('M12 25 Q12 14 4 14', 'M10 8 L4 14 L10 20');
+        P.push('M12 25 Q12 14 20 14', 'M14 8 L20 14 L14 20');
+      } else if (lt) {
+        if (s.has('slight left')) P.push('M12 25 L6.5 12', 'M5.1 18.3 L6.5 12 L12 15.4');
+        else if (s.has('sharp left')) P.push('M12 25 L12 21 L6 21 L6 11', 'M1 16 L6 10 L11 16');
+        else P.push('M12 25 Q12 14 4 14', 'M10 8 L4 14 L10 20');
+      } else {
+        if (s.has('slight right')) P.push('M12 25 L17.5 12', 'M18.9 18.3 L17.5 12 L12 15.4');
+        else if (s.has('sharp right')) P.push('M12 25 L12 21 L18 21 L18 11', 'M13 16 L18 10 L23 16');
+        else P.push('M12 25 Q12 14 20 14', 'M14 8 L20 14 L14 20');
+      }
+    }
+    if (!P.length) P.push('M12 38 V10 M6.5 15.5 L12 9 L17.5 15.5');
+    return P;
+  }
+
+  function renderLaneBar(lanes) {
+    const bar = $('laneBar');
+    if (!bar) return;
+    if (!lanes || !lanes.length) { bar.classList.add('hidden'); return; }
+    const n = Math.min(lanes.length, LANE_MAX);
+    let key = '';
+    for (let i = 0; i < n; i++) key += (lanes[i].valid ? '1' : '0') + (lanes[i].ind || []).join(',') + '|';
+    if (key !== laneBarKey) {
+      laneBarKey = key;
+      let html = '';
+      for (let i = 0; i < n; i++) {
+        const ln = lanes[i];
+        const col = ln.valid ? '#ffffff' : 'rgba(255,255,255,0.28)';
+        html += '<div class="lane' + (ln.valid ? ' valid' : '') + '">' +
+          '<svg viewBox="0 0 24 40" aria-hidden="true" focusable="false">' +
+          '<path d="' + laneGlyphPaths(ln).join(' ') + '" fill="none" stroke="' + col + '" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>';
+      }
+      bar.innerHTML = html;
+    }
+    bar.classList.remove('hidden');
+  }
+
   // 현재 도로명 (경로 step 이름 우선, 없으면 Photon 역지오코딩)
   function currentRoadName() {
     if (!S.route || !S.navActive) return '';
@@ -1175,10 +1450,11 @@
 
   function updateTurnCard() {
     const card = $('turnCard');
-    if (!S.route || !S.navActive) { card.classList.add('hidden'); updateRoadPill(); return; }
+    if (!S.route || !S.navActive) { card.classList.add('hidden'); hideLaneBar(); updateRoadPill(); return; }
     card.classList.remove('hidden');
     const next = findNextManeuver(S.progress);
     if (!next) {
+      hideLaneBar();
       $('turnArrow').textContent = '◎';
       $('turnMain').textContent = '목적지에 도착했습니다';
       $('turnSub').textContent = S.destination ? shortDestName(S.destination) : '';
@@ -1226,6 +1502,8 @@
     }
     $('turnSvg').innerHTML = buildTurnSvg(next, desc, d, shown);
     $('turnList').innerHTML = buildTurnList(next, desc, d, k, shown);
+    // 차선 안내: 다음 회전 지점에 실제 OSRM lanes 데이터가 있고 500m 안일 때만 표시
+    renderLaneBar(next.lanes && next.lanes.length && desc.kind !== 'arrive' && d > 1 && d <= LANE_SHOW_DIST ? next.lanes : null);
     updateRoadPill();
     // 음성: 500m / 150m / 직전(30m)
     const ths = [500, 150, 30];
@@ -1842,6 +2120,9 @@
     S.roadGeo = null;
     S.shopToken++;
     S.ann = { man: new Set(), cam: new Set(), over: new Set(), arrived: false };
+    clearRouteArrows();
+    hideLaneBar();
+    laneBarKey = '';
     if (S.routeCase) { try { S.routeCase.setMap(null); } catch (e) { /* noop */ } S.routeCase = null; }
     if (S.routeLine) { try { S.routeLine.setMap(null); } catch (e) { /* noop */ } S.routeLine = null; }
     if (S.routePassed) { try { S.routePassed.setMap(null); } catch (e) { /* noop */ } S.routePassed = null; }

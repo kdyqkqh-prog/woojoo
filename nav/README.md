@@ -17,8 +17,10 @@
 - 목적지 검색 자동완성: **카카오 Places `keywordSearch`**(내 위치 기준 정확도순, 180ms 디바운스) 최우선,
   0건/실패/미로드 시에만 기존 Photon/Nominatim 폴백. 결과에 장소명 + 도로명/지번주소 + 거리 표시.
   카카오 SDK: `https://dapi.kakao.com/v2/maps/sdk.js?appkey=…&libraries=services&autoload=false` (JavaScript 키, 도메인 `https://kdyqkqh-prog.github.io`)
-- UI 폰트: Pretendard Variable(CDN) · 굵기는 400/500 중심(핵심 숫자만 600).
-- 좌상단 HUD: 턴 카드 + 단속카메라 배너가 같은 폭으로 세로 스택, 속도 초과 라벨은 화면 중앙 상단.
+- UI 폰트: Pretendard Variable(CDN) · 굵기는 500/600 중심(턴 거리 숫자·단속 배너 거리·도착시각 등 핵심 숫자는 700).
+- 경로선: 흰 외곽선 18px + 네비 블루 본선 14px(지나간 구간은 차콜 14px). 앞으로 갈 파란선 위에 진행 방향 흰색 화살촉(화면 66px 간격: 줌 18·위도 35.3에서 약 32m, 최대 40개)을 경로 방향에 맞춰 회전 배치.
+- 차선 안내: OSRM `steps[].intersections[].lanes`가 회전 지점 교차로에 실제로 있을 때만 턴 카드 아래 다크 알약으로 표시(`valid:true` 흰색 / `valid:false` 반투명 회색). 데이터가 없으면 완전 숨김.
+- 좌상단 HUD: 턴 카드 + 단속카메라 배너가 같은 폭(500px)으로 세로 스택, 속도 초과 라벨은 화면 중앙 상단.
 - 전국 무인단속 카메라: 공공데이터포털 「전국무인교통단속카메라표준데이터」 + OpenStreetMap 보충.
 - 아이폰 단축어: `?q=목적지명` / `?lat=위도&lng=경도&name=표시명` / 앱 내 "단축어" 패널에 템플릿·3단계 안내.
 - 시뮬레이션·과속 테스트 모드: 설정 패널에서 시작. 제한속도 초과 시 전체 화면 빨간 테두리.

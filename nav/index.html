@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body class="theme-light">
 
@@ -66,7 +66,7 @@
   <svg viewBox="0 0 24 24" class="ic"><path d="M9 5 L16 12 L9 19"/></svg>
 </button>
 
-<!-- 좌상단 HUD: 다음 회전 카드 + 교차로 미니 다이어그램 + 단속카메라 배너(턴 카드 바로 아래, 같은 폭) -->
+<!-- 좌상단 HUD: 다음 회전 카드 + 교차로 미니 다이어그램 + 차선 안내 + 단속카메라 배너(턴 카드 바로 아래, 같은 폭) -->
 <div id="hudLeft" class="hud-left">
 <div id="turnCard" class="turn-card hidden">
   <div class="tc-head">
@@ -82,6 +82,9 @@
     <div id="turnList" class="tc-list"></div>
   </div>
 </div>
+
+<!-- 차선 안내 (OSRM lanes 실제 데이터가 있을 때만 표시) -->
+<div id="laneBar" class="lane-bar hidden" aria-label="차선 안내"></div>
 
 <!-- 노란 단속카메라 배너 (턴 카드 아래 세로 스택) -->
 <div id="camWarn" class="cam-warn hidden">
@@ -272,6 +275,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>
