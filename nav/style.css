@@ -280,10 +280,10 @@ body.sb-collapsed .sidebar { display: none; }
 }
 /* 카메라 아이콘(또는 '구간' 글자)은 상단에 절대 배치 → 제한속도 숫자만 남아 원 정중앙에 정확히 온다
    (position:absolute 기준은 테두리 안쪽 padding box, 원 안쪽 지름 78px) */
-.cam-warn-ic { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); display: block; width: 24px; height: auto; fill: #0b0b0b; }
+.cam-warn-ic { position: absolute; top: 3px; left: 50%; transform: translateX(-50%); display: block; width: 24px; height: auto; fill: #0b0b0b; }
 /* 구간단속: 카메라 아이콘 대신 원 안쪽 위 '구간' 글자 (IMG_2889/2890) */
 .cam-warn-kind {
-  display: none; position: absolute; top: 9px; left: 50%; transform: translateX(-50%);
+  display: none; position: absolute; top: 5px; left: 50%; transform: translateX(-50%);
   font-size: 17px; font-weight: 800; line-height: 1; letter-spacing: -0.6px;
   color: #0b0b0b;
 }
@@ -697,8 +697,8 @@ body.sb-collapsed .sidebar { display: none; }
   .cam-warn { width: 74px; margin-left: 13px; } /* 모바일: 9+4+74/2=50px 중심 - 37 = 13px */
   .cam-warn-sign { width: 74px; }
   .cam-warn-circle { width: 74px; height: 74px; border-width: 7px; }
-  .cam-warn-ic { width: 18px; top: 4px; }
-  .cam-warn-kind { font-size: 13px; top: 6px; }
+  .cam-warn-ic { width: 18px; top: 2px; }
+  .cam-warn-kind { font-size: 13px; top: 3px; }
   .cam-warn-lim { font-size: 36px; letter-spacing: -1.4px; }
   .cam-warn-lim.three { font-size: 30px; letter-spacing: -1.8px; }
   .tl-badge { top: auto; bottom: 104px; right: 6px; padding: 7px 13px 7px 9px; gap: 9px; }
