@@ -205,7 +205,7 @@ body.sb-collapsed .sidebar { display: none; }
   box-shadow: 0 8px 24px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .06);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
-.tc-head { display: flex; align-items: flex-start; gap: 4px; padding: 1px 2px 4px 1px; }
+.tc-head { display: flex; align-items: flex-start; gap: 4px; padding: 1px 2px 3px 1px; }
 .turn-arrow {
   flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
   font-size: 24px; line-height: 1; font-weight: 600; color: #3b9bff;
@@ -245,9 +245,9 @@ body.sb-collapsed .sidebar { display: none; }
   box-shadow: 0 10px 28px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 255, 255, .07);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
 }
-.lane { position: relative; display: flex; align-items: center; justify-content: center; padding: 0 9px; }
-.lane + .lane::before { content: ''; position: absolute; left: 0; top: 5px; bottom: 5px; width: 1px; background: rgba(255, 255, 255, .22); }
-.lane svg { display: block; width: 22px; height: 36px; }
+.lane { position: relative; display: flex; align-items: center; justify-content: center; padding: 0 7px; }
+.lane + .lane::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 1px; background: rgba(255, 255, 255, .22); }
+.lane svg { display: block; width: 18px; height: 30px; }
 .lane.valid svg { filter: drop-shadow(0 0 5px rgba(255, 255, 255, .28)); }
 
 /* ---------- 경로 위 진행 방향 화살표 (앞으로 갈 파란선 위, 네이버 지도 overlayLayer) ---------- */
@@ -688,7 +688,7 @@ body.sb-collapsed .sidebar { display: none; }
   .sb-sep { width: 22px; margin: 3px 0; }
   .hud-left { top: 6px; left: calc(var(--sb-w) + 6px); width: auto; right: 56px; max-width: none; gap: 8px; }
   .turn-card { width: 100%; padding: 8px 6px 6px; border-radius: 13px; }
-  .tc-head { gap: 4px; padding-bottom: 6px; }
+  .tc-head { gap: 4px; padding-bottom: 4px; }
   .turn-arrow { width: 26px; height: 26px; font-size: 22px; }
   .turn-arrow svg { width: 24px; height: 24px; }
   .turn-dist { font-size: 34px; font-weight: 700; }
