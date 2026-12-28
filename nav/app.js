@@ -405,9 +405,9 @@
   /* ---------------- 경로 계산 · 해석 ---------------- */
   function describeManeuver(m) {
     const mod = m.modifier || 'straight';
-    const side = { left: '왼쪽', right: '오른쪽', 'slight left': '약간 왼쪽', 'slight right': '약간 오른쪽', uturn: '유턴', straight: '직진' }[mod] || '오른쪽';
+    const side = { left: '왼쪽', right: '오른쪽', 'slight left': '왼쪽', 'slight right': '오른쪽', uturn: '유턴', straight: '직진' }[mod] || '오른쪽';
     const turn = mod === 'left' ? '좌회전' : mod === 'right' ? '우회전' :
-      mod === 'slight left' ? '약간 왼쪽으로' : mod === 'slight right' ? '약간 오른쪽으로' :
+      mod === 'slight left' ? '좌회전' : mod === 'slight right' ? '우회전' :
         mod === 'uturn' ? '유턴' : mod === 'straight' ? '직진' : '회전';
     const arrow = { left: '↰', right: '↱', 'slight left': '↖', 'slight right': '↗', uturn: '↶', straight: '↑' }[mod] || '↑';
     switch (m.type) {
