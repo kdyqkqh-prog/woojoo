@@ -275,14 +275,17 @@ body.sb-collapsed .sidebar { display: none; }
   position: relative; width: 96px; height: 96px; box-sizing: border-box; border-radius: 50%;
   background: #fff; border: 9px solid #e6152a;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  padding-top: 1px;
+  padding-top: 0;
   box-shadow: 0 0 0 2.5px rgba(255, 255, 255, .96), 0 0 14px 2px rgba(255, 255, 255, .38), 0 4px 14px rgba(0, 0, 0, .5);
 }
-.cam-warn-ic { display: block; width: 24px; height: auto; margin-bottom: 1px; fill: #0b0b0b; }
+/* 카메라 아이콘(또는 '구간' 글자)은 상단에 절대 배치 → 제한속도 숫자만 남아 원 정중앙에 정확히 온다
+   (position:absolute 기준은 테두리 안쪽 padding box, 원 안쪽 지름 78px) */
+.cam-warn-ic { position: absolute; top: 6px; left: 50%; transform: translateX(-50%); display: block; width: 24px; height: auto; fill: #0b0b0b; }
 /* 구간단속: 카메라 아이콘 대신 원 안쪽 위 '구간' 글자 (IMG_2889/2890) */
 .cam-warn-kind {
-  display: none; font-size: 17px; font-weight: 800; line-height: 1; letter-spacing: -0.6px;
-  color: #0b0b0b; margin-bottom: 2px;
+  display: none; position: absolute; top: 9px; left: 50%; transform: translateX(-50%);
+  font-size: 17px; font-weight: 800; line-height: 1; letter-spacing: -0.6px;
+  color: #0b0b0b;
 }
 .cam-warn.section .cam-warn-ic { display: none; }
 .cam-warn.section .cam-warn-kind { display: block; }
@@ -637,8 +640,8 @@ body.sb-collapsed .sidebar { display: none; }
   .cam-warn { width: 74px; margin-left: 13px; } /* 모바일: 9+4+74/2=50px 중심 - 37 = 13px */
   .cam-warn-sign { width: 74px; }
   .cam-warn-circle { width: 74px; height: 74px; border-width: 7px; }
-  .cam-warn-ic { width: 18px; }
-  .cam-warn-kind { font-size: 13px; margin-bottom: 1px; }
+  .cam-warn-ic { width: 18px; top: 4px; }
+  .cam-warn-kind { font-size: 13px; top: 6px; }
   .cam-warn-lim { font-size: 30px; letter-spacing: -1px; }
   .cam-warn-plate { margin-top: -11px; min-width: 68px; }
   .cam-warn-dist { font-size: 16px; padding: 3px 8px; border-radius: 8px; }
