@@ -2926,7 +2926,10 @@
     warn.classList.remove('hidden');
     setSpeedLimitBadge(lim > 0 ? lim : null);
 
-    const over = (speedKmh != null && !isNaN(speedKmh) && lim > 0 && speedKmh > lim + 2 && d <= 500);
+    // v41: 제한속도 +7%와 +5km/h 중 작은 값 초과부터 빨간 테두리·과속 경고
+    //      (50→53.5 · 60→64.2 · 80→85 · 100→105 · 110→115 · 120→125)
+    const overLimit = Math.min(lim * 1.07, lim + 5);
+    const over = (speedKmh != null && !isNaN(speedKmh) && lim > 0 && speedKmh > overLimit && d <= 500);
     setOverspeed(over, lim, speedKmh);
     if (over) warn.classList.add('over'); else warn.classList.remove('over');
 
