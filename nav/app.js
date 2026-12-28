@@ -229,7 +229,7 @@
   function posIcon(h) {
     return {
       content: '<div class="pos-ico"><div class="pos-rot" style="transform:rotate(' + (h || 0) + 'deg)">' +
-        '<svg class="pos-tesla" viewBox="0 0 40 64" width="38" height="61" aria-hidden="true">' +
+        '<svg class="pos-tesla" viewBox="0 0 40 64" width="46" height="74" aria-hidden="true">' +
         '<defs>' +
         '<linearGradient id="teslaBody" x1="0" y1="0" x2="1" y2="1">' +
         '<stop offset="0" stop-color="#ff5a4f"/><stop offset=".48" stop-color="#e11d48"/><stop offset="1" stop-color="#c81e1e"/>' +
@@ -248,8 +248,8 @@
         '<path d="M10.7 58.2 C11.9 59.4 13.2 60.1 14.7 60.4 L14.1 61.7 C12.3 61.2 10.7 60.5 9.5 59.4 Z" fill="#ffb3ad"/>' +
         '<path d="M29.3 58.2 C28.1 59.4 26.8 60.1 25.3 60.4 L25.9 61.7 C27.7 61.2 29.3 60.5 30.5 59.4 Z" fill="#ffb3ad"/>' +
         '</svg></div></div>',
-      size: new naver.maps.Size(38, 61),
-      anchor: new naver.maps.Point(19, 30.5)
+      size: new naver.maps.Size(46, 74),
+      anchor: new naver.maps.Point(23, 37)
     };
   }
   function destIcon() {

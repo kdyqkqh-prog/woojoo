@@ -260,10 +260,12 @@ body.sb-collapsed .sidebar { display: none; }
 .rnav-arr svg { display: block; width: 12px; height: 12px; }
 
 /* ---------- 단속카메라 표지판 배지 (티맵식 세로형: [📷 제한속도] 원 + 빨간 [거리] 알약) ---------- */
-/* 턴 카드(320px) 아래 가로 중앙에 떠 있는 세로 배지 — 카드 박스·글자 없음 */
-/* 왼쪽 표지판(.cam-warn-sign) 폭 96px 기준으로 턴 카드 가운데 정렬 → 오른쪽 다크 박스는 표지판 오른쪽에 절대 배치 */
+/* 턴 카드 아래 세로 배지 — 카드 박스·글자 없음 */
+/* 수평 정렬: 턴 카드의 교차로 화살표(.tc-svg) 중심선과 같은 수직선!
+   .turn-card padding-left 10 + .tc-diagram padding-left 5 + .tc-svg 폭 102/2 = 66px 중심 → margin-left = 66 - 48(배지 절반) = 18px
+   (구간단속의 오른쪽 다크 박스는 표지판 오른쪽에 절대 배치라 정렬에 영향 없음) */
 .cam-warn {
-  position: relative; align-self: center; width: 96px;
+  position: relative; align-self: flex-start; margin-left: 18px; width: 96px;
   display: flex; align-items: center;
   padding: 0; border: none; border-radius: 0; background: transparent;
   box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
@@ -560,12 +562,12 @@ body.sb-collapsed .sidebar { display: none; }
 
 /* ---------- 지도 마커 (네이버 지도 HTML 아이콘) ---------- */
 .pos-ico, .dest-ico, .cam-ico, .junc-ico { background: none !important; border: none !important; }
-.pos-ico { width: 38px; height: 61px; }
+.pos-ico { width: 46px; height: 74px; }
 .dest-ico { width: 46px; height: 46px; }
-.pos-rot { width: 38px; height: 61px; transform-origin: 50% 50%; }
+.pos-rot { width: 46px; height: 74px; transform-origin: 50% 50%; }
 /* 내 차 마커: 위에서 내려다본 빨간 테슬라 (흰 후광 외곽선 + 바닥 그림자) */
 .pos-tesla {
-  display: block; width: 38px; height: 61px;
+  display: block; width: 46px; height: 74px;
   filter: drop-shadow(0 0 1.3px #fff) drop-shadow(0 0 1.3px #fff) drop-shadow(0 0 4px rgba(255, 255, 255, .7)) drop-shadow(0 3px 4px rgba(0, 0, 0, .55));
 }
 .dest-pin {
@@ -632,7 +634,7 @@ body.sb-collapsed .sidebar { display: none; }
   .lane-bar { padding: 7px 10px; border-radius: 15px; }
   .lane { padding: 0 6px; }
   .lane svg { width: 18px; height: 30px; }
-  .cam-warn { width: 74px; }
+  .cam-warn { width: 74px; margin-left: 13px; } /* 모바일: 9+4+74/2=50px 중심 - 37 = 13px */
   .cam-warn-sign { width: 74px; }
   .cam-warn-circle { width: 74px; height: 74px; border-width: 7px; }
   .cam-warn-ic { width: 18px; }
