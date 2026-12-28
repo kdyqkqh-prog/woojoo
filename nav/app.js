@@ -1,6 +1,6 @@
 /* ============================================================
    제로 웹내비 — 테슬라 웹브라우저용 내비게이션
-   - 지도: Leaflet + CARTO Dark Matter
+   - 지도: Leaflet + OSM.de 타일(CSS 다크 필터), 대체 Esri Dark Gray Base
    - 경로/교차로: OSRM (router.project-osrm.org)
    - 카메라: 공공데이터포털 전국무인교통단속카메라표준데이터 + OSM 보충
    ============================================================ */
@@ -163,10 +163,7 @@
       zoomControl: false, attributionControl: false, zoomSnap: 0.5, zoomDelta: 0.5, fadeAnimation: false
     }).setView([HOME.lat, HOME.lng], 14);
     L.control.attribution({ position: 'bottomleft', prefix: false }).addTo(S.map);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      maxZoom: 20, subdomains: 'abcd',
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
-    }).addTo(S.map);
+    addBaseMap();
     S.camLayer = L.layerGroup().addTo(S.map);
     S.corridorLayer = L.layerGroup().addTo(S.map);
     S.posMarker = L.marker([HOME.lat, HOME.lng], { icon: posIcon(0), interactive: false, keyboard: false, zIndexOffset: 900 }).addTo(S.map);
@@ -175,6 +172,27 @@
       S.moveTimer = setTimeout(onMapMoveEnd, 220);
     });
     S.map.on('dragstart', () => { S.follow = false; updateRecenter(); });
+  }
+
+  // 기본 지도: OSM.de 타일을 CSS 반전 필터로 다크하게. 오류가 많으면 Esri Dark Gray Base 로 대체.
+  function addBaseMap() {
+    const osmd = L.tileLayer('https://tile.openstreetmap.de/{z}/{x}/{y}.png', {
+      maxZoom: 19, maxNativeZoom: 19, className: 'dark-tiles',
+      attribution: '&copy; OpenStreetMap contributors · OSM.de'
+    });
+    let errs = 0, switched = false;
+    osmd.on('tileerror', () => {
+      errs++;
+      if (!switched && errs >= 6) {
+        switched = true;
+        S.map.removeLayer(osmd);
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 19, maxNativeZoom: 16,
+          attribution: '&copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors'
+        }).addTo(S.map);
+      }
+    });
+    osmd.addTo(S.map);
   }
 
   /* ---------------- 카메라 타일 ---------------- */
