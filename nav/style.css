@@ -201,11 +201,11 @@ body.sb-collapsed .sidebar { display: none; }
 /* 좌상단 턴 안내 카드 + SVG 교차로 다이어그램 — v32 초소형(195px · 면적 ~1/4) */
 .turn-card {
   position: relative; width: 100%; color: #fff;
-  background: var(--panel); border-radius: 14px; padding: 7px 6px 4px;
+  background: var(--panel); border-radius: 14px; padding: 12px 6px 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .06);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
-.tc-head { display: flex; align-items: flex-start; gap: 4px; padding: 1px 2px 3px 1px; }
+.tc-head { display: flex; align-items: flex-start; gap: 4px; padding: 1px 2px 6px 1px; }
 .turn-arrow {
   flex: none; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
   font-size: 24px; line-height: 1; font-weight: 600; color: #3b9bff;
@@ -214,7 +214,7 @@ body.sb-collapsed .sidebar { display: none; }
 /* v32: 유니코드 화살표(↰ ↱ ↖ ↗ ↶ ↑ ◎ ↻) 대신 인라인 SVG — 테슬라 리눅스 크로미움에서도 100% 렌더 */
 .turn-arrow svg { display: block; width: 26px; height: 26px; overflow: visible; }
 .tc-headtext { flex: 1; min-width: 0; }
-.turn-dist { font-size: 45px; font-weight: 700; line-height: 1; letter-spacing: -0.6px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.turn-dist { margin-bottom: 4px; font-size: 45px; font-weight: 700; line-height: 1; letter-spacing: -0.6px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .turn-dist small { font-size: 22px; font-weight: 700; margin-left: 1px; color: #d7dee9; }
 .turn-main { margin-top: 4px; font-size: 11px; font-weight: 600; line-height: 1.25; color: #a9b5c6; white-space: normal; word-break: keep-all; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .turn-main.long { font-size: 10px; }
@@ -687,8 +687,8 @@ body.sb-collapsed .sidebar { display: none; }
   .sb-btn .ic { width: 18px; height: 18px; }
   .sb-sep { width: 22px; margin: 3px 0; }
   .hud-left { top: 6px; left: calc(var(--sb-w) + 6px); width: auto; right: 56px; max-width: none; gap: 8px; }
-  .turn-card { width: 100%; padding: 8px 6px 6px; border-radius: 13px; }
-  .tc-head { gap: 4px; padding-bottom: 4px; }
+  .turn-card { width: 100%; padding: 12px 6px 7px; border-radius: 13px; }
+  .tc-head { gap: 4px; padding-bottom: 7px; }
   .turn-arrow { width: 26px; height: 26px; font-size: 22px; }
   .turn-arrow svg { width: 24px; height: 24px; }
   .turn-dist { font-size: 43px; font-weight: 700; }
