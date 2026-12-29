@@ -106,7 +106,7 @@
     wpMarkers: [], wpPick: null, wpTimer: null, wpSeq: 0, wpRecomputeTimer: 0, wpApplying: false,
     ann: { man: new Set(), cam: new Set(), over: new Set(), camPass: new Set(), camWatched: null, arrived: false },
     camSec: { key: '', t: 0, prog: 0, sumD: 0, sumT: 0 },
-    offRouteSince: 0, rerouting: false,
+    offRouteSince: 0, rerouting: false, lastRerouteAt: 0, rerouteRetry: null, // v54: 경로 이탈 30m·2초 자동 재탐색 · 8초 쿨다운 · 실패 시 4초 후 1회 재시도
     geoDenied: false, lastGeo: null, moveTimer: null, zoomTimer: null,
     toastTimer: null,
     shopCache: new Map(), shopPending: new Map(), shopToken: 0, shopNet: { ovFail: 0, kkFail: 0 },
@@ -989,11 +989,11 @@
   /* ---------------- 오디오 · 음성 (ko-kr-assistant-3 내장 MP3 + speechSynthesis 보조) ---------------- */
   // 내장 내비 안내 MP3 클립 (nav/audio/*.mp3 · 1번 목소리 ko-kr-assistant-3 밝은 여성)
   const CLIP_NAMES = ['start', 'left', 'right', 'slight_left', 'slight_right', 'uturn', 'roundabout', 'straight',
-    'fork_left', 'fork_right', 'cam_speed', 'cam_section', 'overspeed', 'arrive', 'sim_start'];
+    'fork_left', 'fork_right', 'cam_speed', 'cam_section', 'overspeed', 'arrive', 'sim_start', 'reroute'];
   // 4단계 우선순위 (숫자가 작을수록 높음) — P1 단속·안전 | P2 도착·임박 회전(≤100m, v53) | P3 사전 안내(>100m)·출발 | P4 직진·시뮬 시작
   const CLIP_PRIO = {
     overspeed: 1, cam_speed: 1, cam_section: 1,
-    arrive: 2, left: 2, right: 2, uturn: 2, slight_left: 2, slight_right: 2, roundabout: 2, fork_left: 2, fork_right: 2,
+    arrive: 2, left: 2, right: 2, uturn: 2, slight_left: 2, slight_right: 2, roundabout: 2, fork_left: 2, fork_right: 2, reroute: 2,
     start: 3, straight: 4, sim_start: 4
   };
   // v37: 갈림길·진입로·출구(fork / on ramp / off ramp) 전용 좌/우 방향 클립
@@ -2150,6 +2150,7 @@
       S.roadGeo = null;
       S.ann = { man: new Set(), cam: new Set(), over: new Set(), camPass: new Set(), camWatched: null, arrived: false };
       S.offRouteSince = 0;
+      clearTimeout(S.rerouteRetry); S.rerouteRetry = null; // v54: 새 경로가 잡히면 예약된 재시도 취소
       drawRoute(route);
       renderMapCameras();
       drawCorridorMarkers();
@@ -2211,12 +2212,35 @@
     return out;
   }
 
+  // v54: 경로 이탈 자동 재탐색 — 하단 토스트 + "경로를 이탈하여 재탐색합니다." 음성(P2) → 현재 위치에서 다시 계산
+  //  실패 시 4초 후 1회 자동 재시도(목적지가 바뀌거나 안내가 종료되면 중단)
+  const REROUTE_COOLDOWN_MS = 8000; // 터널·고가도로 GPS 흔들림으로 API 과다 호출 방지
+  const REROUTE_RETRY_MS = 4000;
   async function rerouteFromHere(lat, lng) {
     if (S.rerouting || !S.destination) return;
     S.rerouting = true;
+    S.lastRerouteAt = performance.now();
+    const dest = S.destination;
+    const origin = { lat: lat, lng: lng };
+    const wps = remainingWaypoints();
+    toast('경로를 이탈하여 재탐색합니다', 3000);
+    playClip('reroute', { prio: 2 });
+    let rt = null;
     try {
-      await computeRoute(S.destination, { lat: lat, lng: lng }, { waypoints: remainingWaypoints() });
+      rt = await computeRoute(dest, origin, { waypoints: wps });
     } finally { S.rerouting = false; }
+    if (rt) return;
+    // v54: 경로 계산 실패 → 4초 후 1회 자동 재시도 (목적지 변경·안내 종료 시 중단)
+    clearTimeout(S.rerouteRetry);
+    S.rerouteRetry = setTimeout(() => {
+      S.rerouteRetry = null;
+      if (S.rerouting || !S.navActive || !S.destination || S.destination !== dest) return;
+      S.rerouting = true;
+      S.lastRerouteAt = performance.now();
+      Promise.resolve(computeRoute(dest, origin, { waypoints: wps }))
+        .catch(() => null)
+        .finally(() => { S.rerouting = false; });
+    }, REROUTE_RETRY_MS);
   }
 
   function drawRoute(route) {
@@ -3737,12 +3761,17 @@
       if (p.lateral <= 120 && p.dist >= S.progress - 120) {
         S.progress = Math.min(S.route.totalDist, p.dist);
       }
-      const off = p.lateral > 65 && p.dist > 5;
+      // v54: 이탈 판정 30m · 2초 유지 → 자동 재탐색 (8초 쿨다운 · 시뮬·fromReroute 제외)
+      const off = p.lateral > 30 && p.dist > 5;
       if (off) {
         if (!S.offRouteSince) S.offRouteSince = performance.now();
-        else if (performance.now() - S.offRouteSince > 4000 && !S.rerouting && !S.sim.on) {
-          S.offRouteSince = 0;
-          if (!opts.fromReroute) rerouteFromHere(lat, lng);
+        else {
+          const tOff = performance.now();
+          const cooled = !S.lastRerouteAt || tOff - S.lastRerouteAt > REROUTE_COOLDOWN_MS;
+          if (tOff - S.offRouteSince > 2000 && !S.rerouting && !S.sim.on && cooled) {
+            S.offRouteSince = 0;
+            if (!opts.fromReroute) rerouteFromHere(lat, lng);
+          }
         }
       } else S.offRouteSince = 0;
 
@@ -4165,6 +4194,8 @@
     S.destination = null;
     S.route = null;
     S.progress = 0;
+    clearTimeout(S.rerouteRetry); S.rerouteRetry = null; // v54: 안내 종료 → 예약된 재시도 취소
+    S.offRouteSince = 0;
     // v52: 안내 종료 시 경유지 자동 초기화 (메모리 전용 · localStorage 저장 안 함)
     clearTimeout(S.wpRecomputeTimer);
     WP_LIST = [];
