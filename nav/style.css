@@ -646,10 +646,11 @@ body.sb-collapsed .sidebar { display: none; }
 .wp-clear-float:active { transform: scale(.96); background: rgba(160, 30, 24, .96); }
 #simBar:not(.hidden) ~ .wp-clear-float { bottom: 196px; }
 
-/* ---------- v61: 좌하단 '단속카메라 추가' 버튼 (76×76 · 운전 중 원터치) — v62: 투명도 0.42 · 살짝 어두운 반투명 배경 ---------- */
+/* ---------- v61: 좌하단 '단속카메라 추가' 버튼 (76×76 · 운전 중 원터치) — v62: 투명도 0.42 · 살짝 어두운 반투명 배경
+   v64: 가로 96px × 높이 76px — 운전 중 누르기 더 든든하게 (좌하단 left calc(--sb-w + 12px) · bottom 62px 유지) ---------- */
 .add-cam-btn {
   position: fixed; left: calc(var(--sb-w) + 12px); bottom: 62px; z-index: 491;
-  width: 76px; height: 76px; padding: 0; border-radius: 22px;
+  width: 96px; height: 76px; padding: 0; border-radius: 22px;
   display: flex; align-items: center; justify-content: center;
   border: 1.5px solid rgba(255, 255, 255, .58);
   background: rgba(18, 24, 34, .35); color: #fff;
@@ -661,11 +662,13 @@ body.sb-collapsed .sidebar { display: none; }
 .add-cam-btn:active { opacity: .9; transform: scale(.96); }
 
 /* v62: 사용자 등록 카메라 제한속도 세로 스택 — #btnAddCam 바로 위(bottom 146px = 버튼 top 138 + 8px 갭)에서
-   아래→위로 촤르륵 펼쳐짐. 가로 76px(버튼과 같은 폭) × 높이 52px · gap 8px · 30 / 50 / 60 / 100 / 삭제 / × 6개 */
+   아래→위로 촤르륵 펼쳐짐. 30 / 50 / 60 / 100 / 삭제 / × 6개
+   v64: 폭 96px(#btnAddCam 과 칼같은 좌우 일직선) · 위는 좌상단 턴 카드 + 과속 제한속도 배지(#camWarn) 바로 아래
+   top clamp(290px, 34vh, 330px)까지 화면 높이에 맞춰 꽉 채우는 flex:1 세로 스택 (1920×945 → 버튼 73px) */
 .user-cam-edit {
-  position: fixed; left: calc(var(--sb-w) + 12px); bottom: 146px; z-index: 497;
-  width: 76px; margin: 0; padding: 0;
-  display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+  position: fixed; left: calc(var(--sb-w) + 12px); bottom: 146px; top: clamp(290px, 34vh, 330px); z-index: 497;
+  width: 96px; margin: 0; padding: 0;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 8px;
   background: transparent; border: none; box-shadow: none;
 }
 @keyframes ucePop {
@@ -680,17 +683,18 @@ body.sb-collapsed .sidebar { display: none; }
 .user-cam-edit:not(.hidden) > button:nth-last-child(4) { animation-delay: 105ms; }
 .user-cam-edit:not(.hidden) > button:nth-last-child(5) { animation-delay: 140ms; }
 .user-cam-edit:not(.hidden) > button:nth-last-child(6) { animation-delay: 175ms; }
+/* v64: 6개 버튼 모두 flex:1 로 균등하게 꽉 차고 최소 56px(운전 중 누르기 편하게) · 최대 92px */
 .uce-chip {
-  width: 100%; height: 52px; padding: 0; border-radius: 15px;
+  flex: 1 1 0; width: 100%; min-height: 56px; max-height: 92px; padding: 0; border-radius: 18px;
   border: 1.5px solid rgba(255, 255, 255, .28); background: rgba(20, 28, 42, .95); color: #fff;
-  font-size: 22px; font-weight: 800; letter-spacing: -.4px; font-variant-numeric: tabular-nums;
+  font-size: 24px; font-weight: 800; letter-spacing: -.4px; font-variant-numeric: tabular-nums;
   display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation;
   box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
 }
 .uce-chip:active { background: #26364f; }
 .uce-chip.on { background: #f97316; border-color: #fff; box-shadow: 0 0 0 2px rgba(249, 115, 22, .45), 0 4px 14px rgba(249, 115, 22, .55); }
 .uce-del {
-  width: 100%; height: 52px; padding: 0; border-radius: 15px;
+  flex: 1 1 0; width: 100%; min-height: 56px; max-height: 92px; padding: 0; border-radius: 18px;
   border: 1.5px solid rgba(255, 120, 110, .7); background: rgba(185, 28, 28, .95); color: #fff;
   font-size: 18px; font-weight: 800; touch-action: manipulation;
   display: inline-flex; align-items: center; justify-content: center;
@@ -698,7 +702,7 @@ body.sb-collapsed .sidebar { display: none; }
 }
 .uce-del:active { background: #dc2626; }
 .uce-x {
-  width: 100%; height: 52px; padding: 0; border-radius: 15px;
+  flex: 1 1 0; width: 100%; min-height: 56px; max-height: 92px; padding: 0; border-radius: 18px;
   border: 1.5px solid rgba(255, 255, 255, .28); background: rgba(20, 28, 42, .95); color: #fff;
   font-size: 26px; font-weight: 700; line-height: 1; display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation;
   box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
@@ -711,6 +715,12 @@ body.uce-open .sb-expand { display: none; }
 body.uce-open .toast { bottom: 148px; }
 #simBar:not(.hidden) ~ #btnAddCam { bottom: 112px; }
 #simBar:not(.hidden) ~ #userCamEditBar { bottom: 196px; }
+/* v64: 화면 높이가 낮으면(≈810px 미만) 6개×56px + gap 40px = 376px 이 top 290 아래 공간에 다 안 들어간다(1024×700·1280×720).
+   #camWarn 과 겹치지 않도록 top 은 그대로 290px 에 두고, gap 6px · 버튼은 남은 높이를 균등하게 나눠 꽉 채운다 */
+@media (min-width: 761px) and (orientation: landscape) and (max-height: 819px) and (min-height: 500px) {
+  .user-cam-edit { gap: 6px; }
+  .user-cam-edit > button { min-height: 0; }
+}
 
 /* ---------- 시뮬레이션 바 / 상태줄 ---------- */
 .sim-bar {
@@ -1058,8 +1068,10 @@ body.view3d #mapWrap .pos-baby { transform: rotate(var(--map-rot-inv, 0deg)) sca
   .wp-clear-float { left: calc(var(--sb-w) + 6px); bottom: 136px; }
   #simBar:not(.hidden) ~ #btnAddCam { bottom: 102px; }
   #simBar:not(.hidden) ~ .wp-clear-float { bottom: 186px; }
-  /* v62: 모바일 세로 — 세로 스택도 버튼 위(bottom 136px = 버튼 top 128 + 8px)에 76px 폭 그대로 */
-  .user-cam-edit { left: calc(var(--sb-w) + 6px); bottom: 136px; }
+  /* v62: 모바일 세로 — 세로 스택도 버튼 위(bottom 136px = 버튼 top 128 + 8px)에 96px 폭 그대로
+     v64: 모바일은 위로 늘리지 않고(top: auto) 버튼 높이 50px 고정으로 화면 밖 넘침 방지 */
+  .user-cam-edit { left: calc(var(--sb-w) + 6px); bottom: 136px; top: auto; }
+  .user-cam-edit > button { flex: 0 0 auto; height: 50px; min-height: 50px; max-height: 50px; }
   #simBar:not(.hidden) ~ #userCamEditBar { bottom: 186px; }
   body.uce-open .toast { bottom: 168px; }
   .bb-item { font-size: 12px; }
