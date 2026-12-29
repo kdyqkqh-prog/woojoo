@@ -635,15 +635,67 @@ body.sb-collapsed .sidebar { display: none; }
 .bb-spacer { flex: 1; }
 .bb-dest { font-size: 15px; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
 .bb-via { font-size: 13px; font-weight: 600; color: #fdba74; background: rgba(249, 115, 22, .16); padding: 2px 8px; border-radius: 9px; }
-/* v57: 경유지가 있을 때 지도 왼쪽 아래 '경유 취소' 알약 버튼 (하단 바·여백 위 안전 위치) */
+/* v57: 경유지가 있을 때 지도 왼쪽 아래 '경유 취소' 알약 버튼 (하단 바·여백 위 안전 위치)
+   v61: 좌하단 76×76 '단속카메라 추가' 고스트 버튼 위로 올려 둘의 겹침 0 (버튼 top 138px 아래 8px 띄움) */
 .wp-clear-float {
-  position: fixed; left: calc(var(--sb-w) + 12px); bottom: 62px; z-index: 492;
+  position: fixed; left: calc(var(--sb-w) + 12px); bottom: 146px; z-index: 492;
   height: 36px; padding: 0 16px; border-radius: 999px; border: 1.5px solid rgba(255, 160, 150, .75);
   background: rgba(120, 22, 18, .92); color: #fff; font-size: 15px; font-weight: 700; letter-spacing: -.2px;
   box-shadow: 0 6px 18px rgba(0, 0, 0, .45); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 .wp-clear-float:active { transform: scale(.96); background: rgba(160, 30, 24, .96); }
-#simBar:not(.hidden) ~ .wp-clear-float { bottom: 104px; }
+#simBar:not(.hidden) ~ .wp-clear-float { bottom: 196px; }
+
+/* ---------- v61: 좌하단 초저투명(고스트) '단속카메라 추가' 버튼 (76×76 · 운전 중 원터치) ---------- */
+.add-cam-btn {
+  position: fixed; left: calc(var(--sb-w) + 12px); bottom: 62px; z-index: 491;
+  width: 76px; height: 76px; padding: 0; border-radius: 22px;
+  display: flex; align-items: center; justify-content: center;
+  border: 1.5px solid rgba(255, 255, 255, .58);
+  background: rgba(15, 20, 28, .16); color: #fff;
+  opacity: .22; transition: opacity .15s ease, transform .12s ease;
+  touch-action: manipulation;
+}
+.add-cam-btn .ic { width: 40px; height: 40px; stroke-width: 1.7; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .65)); }
+.add-cam-btn:hover, .add-cam-btn:focus-visible { opacity: .85; }
+.add-cam-btn:active { opacity: .85; transform: scale(.96); }
+
+/* v61: 사용자 등록 카메라 제한속도 원터치 수정 바 — 하단 중앙 다크 반투명 · 큰 칩(height 48px ≥ 44px) */
+.user-cam-edit {
+  position: fixed; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 497;
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px;
+  max-width: calc(100vw - var(--sb-w) - 280px);
+  padding: 8px 10px; border-radius: 18px;
+  background: rgba(12, 16, 23, .94); border: 1.5px solid rgba(249, 115, 22, .7);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+}
+.uce-chips { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; }
+.uce-chip {
+  height: 48px; min-width: 48px; padding: 0 12px; border-radius: 13px;
+  border: 1.5px solid rgba(255, 255, 255, .2); background: #1a2539; color: #fff;
+  font-size: 19px; font-weight: 700; letter-spacing: -.4px; font-variant-numeric: tabular-nums;
+  display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation;
+}
+.uce-chip:active { background: #26364f; }
+.uce-chip.on { background: #f97316; border-color: #fff; box-shadow: 0 0 0 2px rgba(249, 115, 22, .45), 0 4px 14px rgba(249, 115, 22, .55); }
+.uce-del {
+  height: 48px; min-width: 58px; padding: 0 14px; border-radius: 13px;
+  border: 1.5px solid rgba(255, 120, 110, .65); background: rgba(185, 28, 28, .94); color: #fff;
+  font-size: 17px; font-weight: 700; touch-action: manipulation;
+}
+.uce-del:active { background: #dc2626; }
+.uce-x {
+  width: 48px; height: 48px; padding: 0; border-radius: 13px;
+  border: 1.5px solid rgba(255, 255, 255, .2); background: #1a2539; color: #fff;
+  font-size: 24px; font-weight: 700; line-height: 1; display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation;
+}
+/* 수정 바가 열린 동안 하단 도로명 알약·경유 취소는 잠시 숨겨 겹침 0 */
+body.uce-open #roadPill { display: none; }
+body.uce-open .wp-clear-float { display: none; }
+body.uce-open .toast { bottom: 148px; }
+#simBar:not(.hidden) ~ #btnAddCam { bottom: 112px; }
+#simBar:not(.hidden) ~ #userCamEditBar { bottom: 112px; }
 
 /* ---------- 시뮬레이션 바 / 상태줄 ---------- */
 .sim-bar {
@@ -986,6 +1038,18 @@ body.view3d #mapWrap .pos-baby { transform: rotate(var(--map-rot-inv, 0deg)) sca
   .right-bar { right: 6px; width: 32px; padding: 2px; border-radius: 16px; }
   .rb-btn { width: 28px; height: 28px; font-size: 19px; border-radius: 10px; }
   .bottom-bar { left: calc(var(--sb-w) + 6px); right: 6px; height: 36px; padding: 0 9px; gap: 7px; border-radius: 12px; }
+  /* v61: 모바일 세로 — 고스트 추가 버튼 76×76 유지, 경유 취소는 그 위로 */
+  .add-cam-btn { left: calc(var(--sb-w) + 6px); bottom: 52px; }
+  .wp-clear-float { left: calc(var(--sb-w) + 6px); bottom: 136px; }
+  #simBar:not(.hidden) ~ #btnAddCam { bottom: 102px; }
+  #simBar:not(.hidden) ~ .wp-clear-float { bottom: 186px; }
+  .user-cam-edit { left: calc(var(--sb-w) + 6px); right: 6px; bottom: 52px; transform: none; max-width: none; padding: 8px; border-radius: 16px; }
+  #simBar:not(.hidden) ~ #userCamEditBar { bottom: 102px; }
+  .uce-chip { height: 46px; min-width: 44px; padding: 0 9px; font-size: 17px; }
+  .uce-del { height: 46px; min-width: 52px; padding: 0 10px; font-size: 16px; }
+  .uce-x { width: 46px; height: 46px; }
+  body.uce-open #btnAddCam { visibility: hidden; }
+  body.uce-open .toast { bottom: 168px; }
   .bb-item { font-size: 12px; }
   .bb-arrive { gap: 3px; }
   .bb-arrive b { font-size: 15px; }

@@ -61,6 +61,30 @@
       return (isFinite(v) && v >= 0 && v <= 100) ? Math.round(v) : 100;
     } catch (e) { return 100; }
   }
+  /* 📷 v61: 사용자 등록 단속카메라 — 좌하단 고스트 버튼으로 운전 중 추가 · 제한속도 원터치 수정 · 이 기기 localStorage(nav_user_cams_v1) */
+  const USER_CAM_KEY = 'nav_user_cams_v1';
+  const USER_CAM_LIMS = [0, 30, 50, 60, 70, 80, 90, 100, 110]; // 0 = 박스형(제한속도 없음)
+  const USER_CAM_AUTO_CLOSE_MS = 7000; // 아무 입력 없으면 자동 닫힘(카메라는 유지)
+  const USER_CAM_SAVE_CLOSE_MS = 900;  // 속도 칩 선택 후 자동 닫힘
+  function loadUserCams() {
+    try {
+      const raw = localStorage.getItem(USER_CAM_KEY);
+      if (!raw) return [];
+      const arr = JSON.parse(raw);
+      if (!Array.isArray(arr)) return [];
+      return arr.filter((it) => it && it.id && isFinite(+it.lat) && isFinite(+it.lng)).map((it) => {
+        const lim = Number(it.lim);
+        return {
+          id: String(it.id),
+          lat: +it.lat, lng: +it.lng,
+          lim: USER_CAM_LIMS.indexOf(lim) >= 0 ? lim : 0,
+          booth: 1,
+          name: String(it.name || '[내등록] 박스형').slice(0, 40),
+          ts: +it.ts || Date.now()
+        };
+      });
+    } catch (e) { return []; }
+  }
   const GRID = 0.2;
   /* 🧭 v50: 3D 주행 뷰 — CSS 원근 기울기(perspective 1050px · rotateX 38° · scale 1.6) 상수
      scale 1.6 은 기울인 평면이 화면 위쪽(지평선 부근)까지 덮이도록 지도를 조금 확대하는 값.
@@ -102,6 +126,7 @@
     progDrawn: -1, roadGeo: null, roadGeoBusy: false, roadGeoLastTry: 0, sbCollapsed: false,
     camIndex: null, tiles: new Map(), tilePromises: new Map(), loadedCamCount: 0, mapShown: 0,
     mobileCams: null, mobileIndex: null, mobilePromise: null, // v60: 이동식·박스형 단속 지점 (cameras/mobile_box.json 1회 fetch)
+    userCams: loadUserCams(), userCamEdit: { id: '', timer: null }, // v61: 사용자 등록 단속카메라(localStorage nav_user_cams_v1) + 제한속도 수정 바
     pos: { lat: HOME.lat, lng: HOME.lng, heading: 0, speed: null, source: 'fallback' },
     follow: true,
     mapWrap: null, frame: null, mapRot: 0,
@@ -1084,6 +1109,105 @@
     } catch (e) { /* noop */ }
   }
 
+  /* ---------------- v61: 사용자 등록 단속카메라 (내등록 박스형) · 좌하단 고스트 추가 버튼 + 제한속도 수정 바 ---------------- */
+  function userCamById(id) {
+    const list = S.userCams || [];
+    for (let i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+  function saveUserCams() {
+    try { localStorage.setItem(USER_CAM_KEY, JSON.stringify(S.userCams || [])); return true; }
+    catch (e) { toast('사용자 카메라를 저장하지 못했습니다'); return false; }
+  }
+  // 추가·수정·삭제 직후: 코리도어(경로 중) · 지도 핀 · HUD 즉시 갱신
+  function refreshUserCams() {
+    const route = S.route;
+    if (route && S.camIndex) {
+      loadRouteCameras(route).then(() => {
+        if (S.route === route) updateCameraHud(S.sim.on ? S.sim.speed : S.pos.speed);
+      }).catch(() => {});
+    }
+    renderMapCameras();
+    if (route && S.navActive) drawCorridorMarkers();
+    updateStatusLine();
+  }
+  // 좌하단 고스트 버튼 원터치: 현재 위치(S.pos 우선 · 없으면 지도 중심)에 내등록 박스형(lim 0) 추가
+  function userCamAdd() {
+    let lat = null, lng = null;
+    if (S.pos && S.pos.lat != null && S.pos.lng != null && isFinite(Number(S.pos.lat)) && isFinite(Number(S.pos.lng))) {
+      lat = Number(S.pos.lat); lng = Number(S.pos.lng);
+    }
+    if (lat == null && S.map && !S.mapFailed) {
+      try {
+        const c = S.map.getCenter();
+        if (c) {
+          lat = typeof c.lat === 'function' ? +c.lat() : +c.lat;
+          lng = typeof c.lng === 'function' ? +c.lng() : +c.lng;
+        }
+      } catch (e) { lat = null; lng = null; }
+    }
+    if (lat == null || !isFinite(lat) || !isFinite(lng)) { lat = HOME.lat; lng = HOME.lng; }
+    const id = 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const rec = { id: id, lat: lat, lng: lng, lim: 0, booth: 1, name: '[내등록] 박스형', ts: Date.now() };
+    S.userCams.push(rec);
+    saveUserCams();
+    refreshUserCams();
+    toast('카메라 추가됨', 1400);
+    openUserCamEdit(id);
+    return rec;
+  }
+  function renderUserCamEditBar(c) {
+    const bar = $('userCamEditBar');
+    if (!bar) return;
+    const lim = c ? c.lim : 0;
+    const chips = bar.querySelectorAll('.uce-chip');
+    for (let i = 0; i < chips.length; i++) chips[i].classList.toggle('on', parseInt(chips[i].dataset.lim, 10) === lim);
+  }
+  function scheduleUserCamEditClose(ms) {
+    clearTimeout(S.userCamEdit.timer);
+    if (!S.userCamEdit.id) return;
+    S.userCamEdit.timer = setTimeout(() => closeUserCamEdit(), ms || USER_CAM_AUTO_CLOSE_MS);
+  }
+  function openUserCamEdit(id) {
+    const c = userCamById(id);
+    if (!c) return;
+    S.userCamEdit.id = id;
+    renderUserCamEditBar(c);
+    const bar = $('userCamEditBar');
+    if (bar) bar.classList.remove('hidden');
+    if (document.body) document.body.classList.add('uce-open');
+    scheduleUserCamEditClose(USER_CAM_AUTO_CLOSE_MS);
+  }
+  function closeUserCamEdit() {
+    clearTimeout(S.userCamEdit.timer);
+    S.userCamEdit.timer = null;
+    S.userCamEdit.id = '';
+    const bar = $('userCamEditBar');
+    if (bar) bar.classList.add('hidden');
+    if (document.body) document.body.classList.remove('uce-open');
+  }
+  function setUserCamLim(id, lim) {
+    const c = userCamById(id);
+    if (!c) return;
+    lim = Number(lim);
+    if (USER_CAM_LIMS.indexOf(lim) < 0) lim = 0;
+    c.lim = lim;
+    saveUserCams();
+    refreshUserCams();
+    renderUserCamEditBar(c);
+    toast(lim > 0 ? ('제한속도 ' + lim + 'km/h 저장') : '박스형(제한속도 없음) 저장', 1200);
+    scheduleUserCamEditClose(USER_CAM_SAVE_CLOSE_MS);
+  }
+  function deleteUserCam(id) {
+    const before = (S.userCams || []).length;
+    S.userCams = (S.userCams || []).filter((u) => u.id !== id);
+    if (S.userCams.length === before) return;
+    saveUserCams();
+    refreshUserCams();
+    closeUserCamEdit();
+    toast('카메라 삭제됨', 1400);
+  }
+
   /* ---------------- v48: 같은 위치 양방향 중복 단속카메라 1개 통합 ----------------
      같은 제한속도(lim) & 같은 대분류(일반 과속 / 구간단속) 이면서 직선거리 60m 이내인 카메라는
      딱 1개만 표시한다. (예: 물금초 앞 양방향 30km/h 카메라 2대 33m 간격 → 1개)
@@ -1102,6 +1226,7 @@
     const cellLat = 0.00055, cellLng = 0.0007; // 3×3 이웃 셀 탐색으로 어느 위도에서도 60m 이상 커버
     for (let i = 0; i < items.length; i++) {
       const c = items[i];
+      if (c.id) { kept.push(Object.assign({}, c)); continue; } // v61: 사용자 등록 카메라는 병합하지 않고 단독 유지(언제든 수정·삭제 가능)
       if (c.type === 3) { kept.push(Object.assign({}, c)); continue; }
       const key = camDedupKey(c);
       const gy = Math.floor(c.lat / cellLat), gx = Math.floor(c.lng / cellLng);
@@ -1167,13 +1292,23 @@
         cand.push({ lat: c[0], lng: c[1], lim: c[2], type: 5, cnt: 1, booth: c[4] ? 1 : 0, name: c[5] || '' });
       }
     }
+    // v61: 사용자 등록 카메라(내등록 박스형 · type 5 · booth 1 · 주황 핀) — 화면 안 항목만 후보에 추가
+    if (S.userCams && S.userCams.length) {
+      for (let i = 0; i < S.userCams.length; i++) {
+        const c = S.userCams[i];
+        if (+c.lat < b.south || +c.lat > b.north || +c.lng < b.west || +c.lng > b.east) continue;
+        cand.push({ id: c.id, lat: +c.lat, lng: +c.lng, lim: c.lim, type: 5, cnt: 1, booth: 1, name: c.name, user: true });
+      }
+    }
     cand.sort((a, b2) => {
       const pa = a.type === 3 ? 1 : 0, pb = b2.type === 3 ? 1 : 0;
       if (pa !== pb) return pa - pb;
       return hav(a.lat, a.lng, centerLat, centerLng) - hav(b2.lat, b2.lng, centerLat, centerLng);
     });
     // v48: 같은 제한속도·같은 대분류 60m 이내 중복 카메라는 1개만 표시
-    const list = dedupCameras(cand).slice(0, maxN);
+    const dedupList = dedupCameras(cand);
+    // v61: 사용자 등록 카메라는 maxN 제한에 잘리지 않게 항상 포함
+    const list = dedupList.filter((c) => c.id).concat(dedupList.filter((c) => !c.id).slice(0, maxN));
     const small = zoom < 15.5;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
@@ -1182,7 +1317,7 @@
         position: toLatLng(c.lat, c.lng), map: S.map, icon: camIcon(arr, small, false),
         zIndex: c.type === 3 ? 300 : 420
       });
-      naver.maps.Event.addListener(mk, 'click', () => openCamPopup(mk, arr));
+      naver.maps.Event.addListener(mk, 'click', c.id ? (() => openUserCamEdit(c.id)) : (() => openCamPopup(mk, arr)));
       S.camMarkers.push(mk);
     }
     S.mapShown = list.length;
@@ -1205,7 +1340,7 @@
       const mk = new naver.maps.Marker({
         position: toLatLng(c.lat, c.lng), map: S.map, icon: camIcon(arr, small, true, c.side, lv), zIndex: 460
       });
-      naver.maps.Event.addListener(mk, 'click', () => openCamPopup(mk, arr));
+      naver.maps.Event.addListener(mk, 'click', c.id ? (() => openUserCamEdit(c.id)) : (() => openCamPopup(mk, arr)));
       S.corridorMarkers.push(mk);
     }
     S.mapShown = S.corridorMarkers.length;
@@ -2954,6 +3089,17 @@
         const p = projectToLine(lat, lng, route.line, route.cum, segIdx);
         if (p.lateral > 150) continue;
         corridor.push({ lat: lat, lng: lng, lim: c[2], type: 5, cnt: 1, booth: c[4] ? 1 : 0, name: c[5] || '', rdist: p.dist, lateral: p.lateral, side: camSideTag(p.lateral, p.side) });
+      }
+    }
+    // v61: 사용자 등록 카메라(내등록 박스형)도 같은 코리도어(경로 좌우 150m → 경고 35m)에 합친다
+    if (S.userCams && S.userCams.length) {
+      for (let i = 0; i < S.userCams.length; i++) {
+        const c = S.userCams[i];
+        const lat = +c.lat, lng = +c.lng;
+        if (lat < bb.minLat - padLat || lat > bb.maxLat + padLat || lng < bb.minLng - padLng || lng > bb.maxLng + padLng) continue;
+        const p = projectToLine(lat, lng, route.line, route.cum, segIdx);
+        if (p.lateral > 150) continue;
+        corridor.push({ id: c.id, lat: lat, lng: lng, lim: c.lim, type: 5, cnt: 1, booth: 1, name: c.name, rdist: p.dist, lateral: p.lateral, side: camSideTag(p.lateral, p.side), user: true });
       }
     }
     corridor.sort((a, b) => a.rdist - b.rdist);
@@ -6487,6 +6633,18 @@
     $('favClose').addEventListener('click', closeFavPanel);
     // 🛣️ v52: 경유지 패널 (최대 5곳 · 추가·제거·▲▼ 순서 이동)
     if ($('wpClearFloat')) $('wpClearFloat').addEventListener('click', wpClearFloatAction);
+    // 📷 v61: 좌하단 고스트 '단속카메라 추가' 버튼 + 제한속도 수정 바(큰 칩 1회 탭 → 즉시 저장) · 7초 무입력 자동 닫힘
+    if ($('btnAddCam')) $('btnAddCam').addEventListener('click', () => userCamAdd());
+    if ($('userCamEditBar')) {
+      $('userCamEditBar').addEventListener('click', (e) => {
+        const btn = (e.target && e.target.closest) ? e.target.closest('button') : null;
+        const curId = S.userCamEdit.id;
+        if (!btn) { scheduleUserCamEditClose(USER_CAM_AUTO_CLOSE_MS); return; }
+        if (btn.id === 'uceClose') { closeUserCamEdit(); return; }
+        if (btn.id === 'uceDel') { if (curId) deleteUserCam(curId); return; }
+        if (btn.dataset && btn.dataset.lim != null && curId) setUserCamLim(curId, parseInt(btn.dataset.lim, 10));
+      });
+    }
     $('btnWaypoints').addEventListener('click', toggleWpPanel);
     $('wpClose').addEventListener('click', closeWpPanel);
     $('wpList').addEventListener('click', onWpListClick);
@@ -6652,7 +6810,7 @@
     });
     window.addEventListener('online', () => { if (S.remoteOn) { remoteConnect(); remotePollSoon(0); } });
 
-    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeParkPanel(); closeChargePanel(); closeWpPanel(); } });
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeParkPanel(); closeChargePanel(); closeWpPanel(); closeUserCamEdit(); } });
   }
 
   /* ---------------- 시작 ---------------- */
@@ -6691,6 +6849,7 @@
     window.__nav58 = { overpassKind: overpassArrowKind, arrowSvg: TURN_ARROW_SVG, describe: describeManeuver, buildTurnSvg: buildTurnSvg, buildOverpassSvg: buildOverpassSvg, shortBlockText: shortBlockText, updateTurnCard: updateTurnCard, continueNoWp: continueToDestWithoutWaypoints, restoreBase: restoreBaseRoute, wpDestKey: wpDestKey, clearFloat: wpClearFloatAction, get origRoute() { return S.origRoute; } }; // v58 진단·검증용
     window.__nav59 = { version: 59, overpassKind: overpassArrowKind, arrowSvg: TURN_ARROW_SVG, describe: describeManeuver, buildTurnSvg: buildTurnSvg, buildOverpassSvg: buildOverpassSvg, overpassIconBody: overpassIconBody, overpassIconSvg: overpassIconSvg, shortBlockText: shortBlockText, updateTurnCard: updateTurnCard, setTurnArrow: setTurnArrow, setTurnDiagram: setTurnDiagram, continueNoWp: continueToDestWithoutWaypoints, restoreBase: restoreBaseRoute, wpDestKey: wpDestKey, clearFloat: wpClearFloatAction }; // v59 진단·검증용
     window.__nav60 = { version: 60, loadMobile: loadMobileBox, mobile: () => S.mobileCams, mobileIndex: () => S.mobileIndex, mobileKind: camMobileKind, camTuple: camTuple, camIcon: camIcon, isWarn: isWarnCam, dedup: dedupCameras, updateCameraHud: updateCameraHud, loadRouteCameras: loadRouteCameras, renderInfo: renderInfo, renderMapCameras: renderMapCameras }; // v60 이동식·박스형 진단·검증용
+    window.__nav61 = { version: 61, key: USER_CAM_KEY, lims: USER_CAM_LIMS, add: userCamAdd, openEdit: openUserCamEdit, closeEdit: closeUserCamEdit, setLim: setUserCamLim, del: deleteUserCam, refresh: refreshUserCams, load: loadUserCams, save: saveUserCams, autoCloseMs: USER_CAM_AUTO_CLOSE_MS, saveCloseMs: USER_CAM_SAVE_CLOSE_MS, get list() { return S.userCams; }, get editId() { return S.userCamEdit.id; } }; // v61 사용자 등록 카메라 진단·검증용
     window.__navSz = { buildSchoolZones: buildSchoolZones, findSchoolZone: findSchoolZone, updateSchoolZoneHud: updateSchoolZoneHud, drawSchoolZoneLines: drawSchoolZoneLines, clearSchoolZoneLines: clearSchoolZoneLines }; // v47 진단·검증용
   }
 

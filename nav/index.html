@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=60">
+<link rel="stylesheet" href="style.css?v=61">
 </head>
 <body class="theme-light">
 
@@ -255,6 +255,32 @@
 <!-- v57: 경유지가 있을 때 지도 왼쪽 아래 '경유 취소' 알약 버튼 (누르면 경유지 전부 삭제 + 즉시 재계산) -->
 <button id="wpClearFloat" class="wp-clear-float hidden" title="경유지를 빼고 원래 목적지로 계속 안내" aria-label="경유지를 빼고 원래 목적지로 계속 안내">경유 취소</button>
 
+<!-- v61: 좌하단 초저투명(고스트) '단속카메라 추가' 버튼 — 운전 중 원터치 · 76×76 · 현재 위치(또는 지도 중심)에 내등록 박스형 카메라 추가 -->
+<button id="btnAddCam" class="add-cam-btn" title="현재 위치에 단속카메라 추가" aria-label="현재 위치에 단속카메라 추가">
+  <svg viewBox="0 0 24 24" class="ic" aria-hidden="true">
+    <path d="M3.4 8.2h3l1.4-2.1h7.8l1.4 2.1h2.6a1 1 0 0 1 1 1v9.3a1 1 0 0 1-1 1H3.4a1 1 0 0 1-1-1V9.2a1 1 0 0 1 1-1z"/>
+    <circle cx="11.6" cy="13.6" r="3.1"/>
+    <path d="M19.6 2.6v4M17.6 4.6h4"/>
+  </svg>
+</button>
+
+<!-- v61: 사용자 등록 카메라 제한속도 원터치 수정 바 (칩 1회 탭 → 즉시 저장 · 7초 무입력 시 자동 닫힘 · 큰 칩 48px) -->
+<div id="userCamEditBar" class="user-cam-edit hidden" role="toolbar" aria-label="내 등록 단속카메라 제한속도 수정">
+  <div class="uce-chips">
+    <button class="uce-chip on" data-lim="0" title="제한속도 없음 · 박스형">박스</button>
+    <button class="uce-chip" data-lim="30" aria-label="30킬로미터">30</button>
+    <button class="uce-chip" data-lim="50" aria-label="50킬로미터">50</button>
+    <button class="uce-chip" data-lim="60" aria-label="60킬로미터">60</button>
+    <button class="uce-chip" data-lim="70" aria-label="70킬로미터">70</button>
+    <button class="uce-chip" data-lim="80" aria-label="80킬로미터">80</button>
+    <button class="uce-chip" data-lim="90" aria-label="90킬로미터">90</button>
+    <button class="uce-chip" data-lim="100" aria-label="100킬로미터">100</button>
+    <button class="uce-chip" data-lim="110" aria-label="110킬로미터">110</button>
+  </div>
+  <button id="uceDel" class="uce-del" title="이 카메라 삭제">삭제</button>
+  <button id="uceClose" class="uce-x" title="닫기" aria-label="닫기">×</button>
+</div>
+
 <!-- 좌하단: 데이터 상태 -->
 <div id="statusLine" class="status-line">카메라 데이터 불러오는 중…</div>
 
@@ -438,6 +464,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=60"></script>
+<script src="app.js?v=61"></script>
 </body>
 </html>
