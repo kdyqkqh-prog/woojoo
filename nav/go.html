@@ -128,18 +128,18 @@
     });
   }
 
-  /* 공유 텍스트에서 장소명 추출 */
+  /* 공유 텍스트에서 장소명/주소 추출 */
   function parseQuery(text) {
     var lines = String(text || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
     var kept = [];
     for (var i = 0; i < lines.length; i++) {
       var l = lines[i];
-      if (/^\[[^\]]*\]$/.test(l)) continue;            // [네이버 지도] 같은 헤더
+      if (/^\[[^\]]+\]$/.test(l)) continue;            // [네이버지도] / [네이버 지도] 같은 헤더
       if (/^https?:\/\//i.test(l)) continue;             // URL 줄
       if (/naver\.me/i.test(l)) continue;                // naver.me 단축 링크
-      kept.push(l.replace(/^\[[^\]]*\]\s*/, '').trim());
+      l = l.replace(/^\[[^\]]+\]\s*/, '').trim();
+      if (l) kept.push(l);
     }
-    // 제목처럼 양 끝 대괄호로 쌓인 헤더 패턴([네이버 지도] 등)과 빈 줄 제거 후 남은 것
     var placeName = kept.length ? kept[0] : '';
     var address = '';
     for (var j = 1; j < kept.length; j++) {
@@ -147,15 +147,47 @@
         address = kept[j]; break;
       }
     }
-    if (!placeName) {
-      // 헤더·URL을 걷어내고 아무것도 없으면 원본에서 URL이 아닌 첫 줄, 그것도 없으면 원본 전체
-      var plain = lines.filter(function (l) { return !/^https?:\/\//i.test(l) && !/naver\.me/i.test(l); });
-      placeName = plain.length ? plain[0].replace(/^\[[^\]]*\]\s*/, '').trim() : String(text || '').trim();
-      if (address && address === placeName) address = '';
-    } else if (placeName === address) {
-      address = '';
-    }
-    return { placeName: placeName, address: address };
+    if (!placeName && kept.length > 1) address = kept[1];
+    if (address && address === placeName) address = '';
+    return { placeName: placeName, address: address, addrHint: regionHint(address) };
+  }
+
+  /* 주소에서 지역 힌트 추출: "경남 양산시 범구로 17..." → "경남 양산시" */
+  function regionHint(address) {
+    var toks = String(address || '').split(/\s+/).filter(Boolean);
+    if (!toks.length) return '';
+    var out = [];
+    var t0 = toks[0];
+    if (/^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)$/.test(t0) ||
+        /(특별시|광역시|특별자치시|특별자치도|도)$/.test(t0)) out.push(t0);
+    if (toks.length > 1 && /(시|군|구)$/.test(toks[1]) && toks[1] !== t0) out.push(toks[1]);
+    return out.join(' ');
+  }
+
+  /* 최근 공유 메시지를 ntfy에서 읽어오기 (q가 비었거나 장소명 추출 실패 시) */
+  function fetchLatestShare() {
+    var NTFY_URL = 'https://ntfy.sh/zero-nav-7k9m2p-x4v8q2n6/json?poll=1&since=10m';
+    return fetch(NTFY_URL, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('ntfy ' + r.status);
+      return r.text();
+    }).then(function (txt) {
+      var best = null;
+      String(txt || '').split(/\r?\n/).forEach(function (line, idx) {
+        if (!line.trim()) return;
+        try {
+          var ev = JSON.parse(line);
+          if (ev.event !== 'message' || !ev.message) return;
+          if (!best || (ev.time || 0) >= (best.time || 0)) best = { time: ev.time || 0, msg: String(ev.message) };
+        } catch (e) { /* ignore */ }
+      });
+      if (!best) return '';
+      var msg = best.msg;
+      try {
+        var j = JSON.parse(msg);
+        if (j && typeof j.q === 'string') return j.q;
+      } catch (e) { /* 원문 그대로 사용 */ }
+      return msg;
+    });
   }
 
   function buildUrls(place, lat, lng) {
@@ -222,20 +254,26 @@
     }, 120);
   }
 
-  var parsed = parseQuery(rawQ);
-  state.placeName = parsed.placeName;
-  state.address = parsed.address;
+  function applyParsed(text) {
+    var p = parseQuery(text);
+    state.placeName = p.placeName;
+    state.address = p.address;
+    state.addrHint = p.addrHint;
+    return !!p.placeName;
+  }
 
-  if (!state.placeName) {
+  function showEmptyFail() {
     $status.textContent = '장소를 찾을 수 없어요';
     $sub.textContent = '공유할 때 장소 이름이 포함되도록 다시 시도해 주세요.';
     $sub.classList.add('err');
     state.error = 'empty query';
-    return;
   }
 
-  $status.innerHTML = '<span class="q">' + escHtml(state.placeName) + '</span> 네이버지도 여는 중...';
-  $meta.innerHTML = '<span>검색 중…</span><span>' + escHtml(state.placeName) + '</span>';
+  function proceed() {
+    $status.innerHTML = '<span class="q">' + escHtml(state.placeName) + '</span> 네이버지도 여는 중...';
+    $meta.innerHTML = '<span>검색 중…</span><span>' + escHtml(state.placeName) + '</span>';
+    waitForSdk();
+  }
 
   function fail(msg) { showSearchFallback(msg); }
 
@@ -251,19 +289,49 @@
         return;
       }
       var places = new k.maps.services.Places();
-      var tried = 0;
-      var queries = [state.placeName];
-      if (state.address && state.address !== state.placeName) queries.push(state.address);
+      var geocoder = k.maps.services.Geocoder ? new k.maps.services.Geocoder() : null;
+      var place = state.placeName;
+      var addr = state.address;
+      var hint = state.addrHint || regionHint(addr);
+      var queries = [];
+      // 1차: 장소명 + 지역 힌트(동명이인 오검색 방지)
+      if (hint && place.indexOf(hint) < 0) queries.push({ type: 'keyword', q: place + ' ' + hint, label: '지역 포함' });
+      // 2차: 장소명만
+      queries.push({ type: 'keyword', q: place, label: '장소명' });
+      // 3차: 주소 키워드 검색
+      if (addr && addr !== place) {
+        queries.push({ type: 'keyword', q: addr, label: '주소' });
+      }
+      // 4차: 주소 지오코딩
+      if (addr && geocoder) queries.push({ type: 'geocode', q: addr, label: '주소 좌표' });
+
+      var idx = 0;
+      state.triedQueries = [];
+
+      function accept(lat, lng, official, method) {
+        state.method = method;
+        onFound(state.placeName || addr, lat, lng, official || state.placeName || addr);
+      }
 
       function tryNext() {
-        if (tried >= queries.length) { fail('검색 결과가 없습니다'); return; }
-        var query = queries[tried++];
-        places.keywordSearch(query, function (data, status) {
+        if (idx >= queries.length) { fail('검색 결과가 없습니다'); return; }
+        var item = queries[idx++];
+        state.triedQueries.push(item.type + ':' + item.q);
+        if (item.type === 'geocode') {
+          geocoder.addressSearch(item.q, function (result, status) {
+            if (status === k.maps.services.Status.OK && result && result.length && result[0].y && result[0].x) {
+              accept(result[0].y, result[0].x, state.placeName || result[0].address_name, item.label);
+            } else {
+              tryNext();
+            }
+          });
+          return;
+        }
+        places.keywordSearch(item.q, function (data, status) {
           if (status === k.maps.services.Status.OK && data && data.length) {
             var first = data[0];
-            var lat = first.y, lng = first.x;
-            if (!lat || !lng) { tryNext(); return; }
-            onFound(state.placeName, lat, lng, first.place_name || first.placeName || state.placeName);
+            if (!first.y || !first.x) { tryNext(); return; }
+            accept(first.y, first.x, first.place_name || first.placeName || state.placeName, item.label);
           } else {
             tryNext();
           }
@@ -274,24 +342,47 @@
   }
 
   // SDK 스크립트는 autoload=false로 미리 로드되어 있음. 준비될 때까지 재시도(느린 회선 대비 최대 30초).
-  var bootTries = 0;
-  var started = false;
+  var sdkArmed = false;
+  var sdkStarted = false;
+  var sdkTries = 0;
   function kick() {
-    if (started) return;
+    if (!sdkArmed || sdkStarted) return false;
     if (window.kakao && window.kakao.maps && typeof window.kakao.maps.load === 'function') {
-      started = true;
+      sdkStarted = true;
       runSearch();
       return true;
     }
     return false;
   }
   window.__goKick = kick;
-  (function waitKakao() {
-    if (kick()) return;
-    if (window.__goKakaoScriptError) { fail('카카오 지도 SDK를 불러오지 못했습니다'); return; }
-    if (bootTries++ < 150) { setTimeout(waitKakao, 200); return; }
-    fail('카카오 지도 SDK를 불러오지 못했습니다');
-  })();
+  function waitForSdk() {
+    sdkArmed = true;
+    (function poll() {
+      if (kick()) return;
+      if (window.__goKakaoScriptError) { fail('카카오 지도 SDK를 불러오지 못했습니다'); return; }
+      if (sdkTries++ < 150) { setTimeout(poll, 200); return; }
+      fail('카카오 지도 SDK를 불러오지 못했습니다');
+    })();
+  }
+
+  // 시작: q에 장소가 없으면 ntfy 최근 공유 메시지에서 가져오기
+  if (applyParsed(rawQ)) {
+    proceed();
+  } else {
+    $status.textContent = '최근 공유한 장소 확인 중...';
+    $sub.textContent = '공유 메시지를 불러오는 중입니다.';
+    fetchLatestShare().then(function (msg) {
+      state.ntfyText = msg;
+      if (msg && applyParsed(msg)) {
+        proceed();
+      } else {
+        showEmptyFail();
+      }
+    }).catch(function (err) {
+      state.error = 'ntfy ' + ((err && err.message) || err);
+      showEmptyFail();
+    });
+  }
 })();
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
