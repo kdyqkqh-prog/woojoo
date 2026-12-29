@@ -273,16 +273,29 @@
     });
   }
 
-  // SDK 스크립트는 autoload=false로 미리 로드되어 있음. 준비될 때까지 잠깐 재시도.
+  // SDK 스크립트는 autoload=false로 미리 로드되어 있음. 준비될 때까지 재시도(느린 회선 대비 최대 30초).
   var bootTries = 0;
+  var started = false;
+  function kick() {
+    if (started) return;
+    if (window.kakao && window.kakao.maps && typeof window.kakao.maps.load === 'function') {
+      started = true;
+      runSearch();
+      return true;
+    }
+    return false;
+  }
+  window.__goKick = kick;
   (function waitKakao() {
-    if (window.kakao && window.kakao.maps && typeof window.kakao.maps.load === 'function') { runSearch(); return; }
-    if (bootTries++ < 25) { setTimeout(waitKakao, 200); return; }
+    if (kick()) return;
+    if (window.__goKakaoScriptError) { fail('카카오 지도 SDK를 불러오지 못했습니다'); return; }
+    if (bootTries++ < 150) { setTimeout(waitKakao, 200); return; }
     fail('카카오 지도 SDK를 불러오지 못했습니다');
   })();
 })();
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
+  onload="window.__goKick && window.__goKick()"
   onerror="window.__goKakaoScriptError=true;"></script>
 </body>
 </html>
