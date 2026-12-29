@@ -395,6 +395,12 @@ body.sb-collapsed .sidebar { display: none; }
   font-size: 11px; font-weight: 800; line-height: 1.25; letter-spacing: -0.3px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, .5);
 }
+/* v60: 이동식·박스형(박스/이동) 꼬리표 — 주황 */
+.cwd-mob {
+  display: inline-block; padding: 2px 4px; border-radius: 5px; background: #f97316; color: #fff;
+  font-size: 11px; font-weight: 800; line-height: 1.25; letter-spacing: -0.3px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .5);
+}
 /* v57: 고가도로 층 불일치 의심(lv) — 표지판·거리 알약만 opacity .45 로 흐리게 (삭제 없음) */
 .cam-warn.lv .cam-warn-circle, .cam-warn.lv .cam-warn-dist { opacity: .45; filter: grayscale(.45); }
 .cam-warn.lv .cam-warn-side { opacity: .6; }
@@ -410,6 +416,8 @@ body.sb-collapsed .sidebar { display: none; }
 }
 /* 카메라 아이콘(또는 '구간' 글자)은 상단에 절대 배치 → 제한속도 숫자만 남아 원 정중앙에 정확히 온다
    (position:absolute 기준은 테두리 안쪽 padding box, 원 안쪽 지름 56px) */
+.cam-warn.mob .cam-warn-circle { border-color: #f97316; }
+.cam-warn.mob .cam-warn-dist { background: #f97316; }
 .cam-warn-ic { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); display: block; width: 17px; height: auto; fill: #0b0b0b; }
 /* 구간단속: 카메라 아이콘 대신 원 안쪽 위 '구간' 글자 (IMG_2889/2890) */
 .cam-warn-kind {
@@ -798,6 +806,7 @@ body.sb-collapsed .sidebar { display: none; }
 .legend-swatch.t2 { background: #7c3aed; }
 .legend-swatch.t4 { background: #0284c7; }
 .legend-swatch.t3 { background: #94a3b8; width: 16px; height: 16px; border-radius: 50%; }
+.legend-swatch.t5 { background: #f97316; font-size: 11px; } /* v60: 이동식·박스형(부스) 주황 원 */
 
 /* v32: 상단 중앙 → 하단 중앙(도로명 알약 살짝 위) — 좌상단 턴 카드를 절대 가리지 않음 */
 .toast {
@@ -889,7 +898,18 @@ body.view3d #mapWrap .pos-baby { transform: rotate(var(--map-rot-inv, 0deg)) sca
 .cam-badge.inroute { outline: 3px solid rgba(56, 189, 248, .95); }
 .cam-badge.nolim { font-size: 14px; }
 .cam-badge.t3 { background: #dc2626; color: #fff; }
-.cam-badge.mob { background: #d97706; color: #fff; }
+.cam-badge.mob { background: #f97316; color: #fff; }
+/* v60: 이동식·박스형(type 5) = 주황 원(#f97316) · lim>0 숫자+박스/이동 꼬리표 · lim===0 박스/이동 주의 배지 */
+.cam-badge.t5 { background: #f97316; color: #fff; }
+.cam-badge.t5.nolim { font-size: 15px; letter-spacing: -0.6px; }
+.cam-badge.t5.small.nolim { font-size: 12px; letter-spacing: -0.5px; }
+.cam-mob-tag {
+  position: absolute; left: 50%; bottom: -5px; transform: translateX(-50%) rotate(var(--map-rot-inv, 0deg));
+  padding: 1px 4px; border-radius: 5px; background: #f97316; color: #fff;
+  font-size: 10px; font-weight: 800; line-height: 1.25; letter-spacing: -0.3px; white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, .7); box-shadow: 0 1px 5px rgba(0, 0, 0, .55); pointer-events: none;
+}
+.cam-opp-tag ~ .cam-mob-tag, .cam-lv-tag ~ .cam-mob-tag { bottom: 10px; }
 .cam-dot { width: 14px; height: 14px; border-radius: 50%; background: #94a3b8; border: 2px solid #e2e8f0; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
 
 /* Leaflet */

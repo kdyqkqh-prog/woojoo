@@ -101,6 +101,7 @@
     autoView: false, userZoom: null, userZooming: false, overview: false,
     progDrawn: -1, roadGeo: null, roadGeoBusy: false, roadGeoLastTry: 0, sbCollapsed: false,
     camIndex: null, tiles: new Map(), tilePromises: new Map(), loadedCamCount: 0, mapShown: 0,
+    mobileCams: null, mobileIndex: null, mobilePromise: null, // v60: 이동식·박스형 단속 지점 (cameras/mobile_box.json 1회 fetch)
     pos: { lat: HOME.lat, lng: HOME.lng, heading: 0, speed: null, source: 'fallback' },
     follow: true,
     mapWrap: null, frame: null, mapRot: 0,
@@ -168,7 +169,7 @@
     return Math.max(10, Math.round(m / 10) * 10) + 'm';
   }
   function typeLabelFull(t) {
-    return { 0: '속도 단속', 1: '신호·과속 단속', 2: '구간단속', 3: '기타(주정차·박스·이동식 등)', 4: 'OpenStreetMap 보충' }[t] || '단속';
+    return { 0: '속도 단속', 1: '신호·과속 단속', 2: '구간단속', 3: '기타(주정차·박스·이동식 등)', 4: 'OpenStreetMap 보충', 5: '이동식·박스형(부스)' }[t] || '단속';
   }
 
   /* ---------------- 지도 기하 ---------------- */
@@ -839,6 +840,27 @@
     }
   }
 
+  /* ---------------- v60: 이동식·박스형 단속 지점 (cameras/mobile_box.json · 1회 fetch) ----------------
+     각 지방경찰청 공개 이동식·박스형(부스) 지점 1,350곳 — 레코드 [lat, lng, lim, 5, booth, "[이동식·지역] 이름"].
+     booth 1=부스 있음(박스), 0=없음/미상(이동). 정적 파일 실패해도 기존 고정식 카메라 내비는 그대로 동작. */
+  function loadMobileBox() {
+    if (S.mobilePromise) return S.mobilePromise;
+    S.mobilePromise = fetch('cameras/mobile_box.json', { cache: 'no-cache' })
+      .then((r) => (r && r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d || !Array.isArray(d.items)) return;
+        S.mobileIndex = d;
+        S.mobileCams = d.items;
+        renderInfo();
+        if (S.route) loadRouteCameras(S.route);
+        renderMapCameras();
+        drawCorridorMarkers();
+        updateStatusLine();
+      })
+      .catch((e) => { console.warn('mobile_box load failed', e); });
+    return S.mobilePromise;
+  }
+
   async function onMapMoveEnd() {
     if (!S.camIndex || !S.map || S.mapFailed) return;
     const z = S.map.getZoom();
@@ -853,36 +875,43 @@
   }
 
   function camPopup(c) {
-    const lim = c[2], t = c[3], cnt = c[4] || 1, nm = c[5] || '';
+    const lim = c[2], t = Number(c[3]), nm = c[5] || '';
+    const isMob = t === 5;
+    const cnt = isMob ? 1 : (c[4] || 1);
+    const mobKind = camMobileKind(c);
     return '<div class="pop"><b>' + esc(nm || '단속 카메라') + '</b>' +
       '<div>' + typeLabelFull(t) + ' · ' + (lim > 0 ? '제한속도 <b>' + lim + 'km/h</b>' : '제한속도 정보 없음') + '</div>' +
+      (isMob ? '<div class="pop-sub">' + (c[4] ? '부스 있음 (박스형)' : '부스 정보 없음 · 이동식') + '</div>' : '') +
       (cnt > 1 ? '<div class="pop-sub">같은 위치 ' + cnt + '대 병합</div>' : '') +
-      '<div class="pop-sub">공공데이터포털 기준 · 참고용으로만 사용</div></div>';
+      '<div class="pop-sub">' + (isMob ? '각 지방경찰청 공개 이동식·박스형 지점 기준' : '공공데이터포털 기준') + ' · 참고용으로만 사용</div></div>';
   }
 
   function camIcon(c, small, inRoute, side, lvTag) {
-    const lim = c[2], t = c[3];
+    const lim = c[2], t = Number(c[3]);
     const opp = side === 'opp'; // v56: 반대 차선 추정 → 흐리게 + '반대?' 표기 (알림은 그대로 유지)
     const oppTag = opp ? '<div class="cam-opp-tag">반대?</div>' : '';
     const lv = lvTag || ''; // v57: 고가/하부 층 불일치 의심 → 흐림 + '하부?'/'고가?' 꼬리표
     const lvTagHtml = lv ? '<div class="cam-lv-tag">' + esc(lv) + '</div>' : '';
-    const mob = camMobileTag(c[5] || ''); // v57: 이동식/박스형 명시 카메라
+    const mob = camMobileKind(c); // v57/v60: 이동식/박스형 (type 5 = 부스 여부로 박스/이동)
     let html;
     if (t === 3 && !(lim > 0) && !mob) {
       html = '<div class="cam-ico' + (opp ? ' opp' : '') + (lv ? ' lv' : '') + '"><div class="cam-dot"></div>' + oppTag + lvTagHtml + '</div>';
     } else {
       const cls = ['cam-badge', 't' + t];
       // v47: 어린이보호구역 안 단속카메라(30km/h·어린이/school)도 빨간 원 · 구간단속(t2) = 보라 · 그 외 = 빨강
+      // v60: 이동식·박스형(t5) = 주황 원(#f97316) · lim>0 이면 숫자 + 박스/이동 꼬리표 · lim===0 이면 박스/이동 주의 배지
       if (small) cls.push('small');
       if (inRoute) cls.push('inroute');
       if (opp) cls.push('opp');
       if (lv) cls.push('lv');
       if (mob) cls.push('mob');
-      let txt;
+      if (t === 5) cls.push('t5');
+      let txt, mobTagHtml = '';
       if (lim > 0) txt = String(lim);
       else if (mob) { cls.push('nolim'); txt = mob; }
       else { cls.push('nolim'); txt = (t === 2 ? '구간' : '📷'); }
-      html = '<div class="cam-ico' + (lv ? ' lv' : '') + '"><div class="' + cls.join(' ') + '">' + txt + '</div>' + oppTag + lvTagHtml + '</div>';
+      if (t === 5 && lim > 0 && mob) mobTagHtml = '<div class="cam-mob-tag">' + esc(mob) + '</div>';
+      html = '<div class="cam-ico' + (lv ? ' lv' : '') + '"><div class="' + cls.join(' ') + '">' + txt + '</div>' + oppTag + lvTagHtml + mobTagHtml + '</div>';
     }
     return {
       content: html,
@@ -964,10 +993,23 @@
     if (/(?:^|[\s(])암행/.test(s)) return '이동';
     return '';
   }
+  // v60: type 5(이동식·박스형)는 레코드의 booth 플래그(1=부스 있음 → '박스', 0=없음/미상 → '이동')로 박스/이동을 가른다.
+  //  기존 고정식 레코드(type 0~4)는 v57 처럼 이름에 '박스형/이동식'이 명시된 경우만 판정한다.
+  function camMobileKind(c) {
+    if (!c) return '';
+    const arr = Array.isArray(c);
+    const t = Number(arr ? c[3] : c.type);
+    if (t === 5) {
+      const booth = arr ? c[4] : c.booth;
+      return booth ? '박스' : '이동';
+    }
+    return camMobileTag(arr ? (c[5] || '') : (c.name || ''));
+  }
   // v57: 속도제한이 있는 카메라(기타 type 3 포함) + 속도제한 미표기라도 이동식/박스형으로 명시된 카메라는 표시·알림에 포함
   function isWarnCam(c) {
     if (!c) return false;
     if (Number(c.lim) > 0) return true;
+    if (Number(c.type) === 5) return true; // v60: 제한속도 미표기 이동식·박스형도 주의 경고 대상
     return !!camMobileTag(c.name);
   }
   // 카메라 이름이 도로 층(고가 위 / 하부·지하차도)을 시사하는지
@@ -1047,7 +1089,13 @@
      딱 1개만 표시한다. (예: 물금초 앞 양방향 30km/h 카메라 2대 33m 간격 → 1개)
      기타(type 3: 주정차·전용차로)는 병합하지 않는다. 입력 순서를 유지하고, 앞 항목(경로상 먼저/중심에 가까운)을 대표로 남긴다. */
   const CAM_DEDUP_M = 60;
-  function camDedupKey(c) { return (c.type === 2 ? 'section' : 'speed') + '|' + c.lim; }
+  function camDedupKey(c) {
+    if (Number(c.type) === 5) return 'mobile|' + c.lim + '|' + (c.booth ? 1 : 0); // v60: 이동식·박스형은 박스/이동·제한속도까지 같을 때만 60m 병합(고정식과 합치지 않음)
+    return (c.type === 2 ? 'section' : 'speed') + '|' + c.lim;
+  }
+  function camTuple(c) {
+    return [c.lat, c.lng, c.lim, c.type, Number(c.type) === 5 ? (c.booth ? 1 : 0) : (c.cnt || 1), c.name];
+  }
   function dedupCameras(items) {
     const kept = [];
     const buckets = new Map();
@@ -1107,10 +1155,18 @@
         const c = arr[i];
         if (c[0] < b.south || c[0] > b.north || c[1] < b.west || c[1] > b.east) continue;
         if (!includeSlow && c[3] === 3) continue;
-        if (!includeSlow && c[2] <= 0 && c[3] !== 2) continue;
-        cand.push({ lat: c[0], lng: c[1], lim: c[2], type: c[3], cnt: c[4] || 1, name: c[5] || '' });
+        if (!includeSlow && c[2] <= 0 && c[3] !== 2 && c[3] !== 5) continue; // v60: 이동식·박스형(lim 0)도 지도 표시
+        cand.push({ lat: c[0], lng: c[1], lim: c[2], type: c[3], cnt: c[4] || 1, booth: c[3] === 5 ? (c[4] ? 1 : 0) : 0, name: c[5] || '' });
       }
     });
+    // v60: 이동식·박스형 단속 지점 (mobile_box.json · 1회 로드) — 화면 안 항목만 후보에 추가
+    if (S.mobileCams) {
+      for (let i = 0; i < S.mobileCams.length; i++) {
+        const c = S.mobileCams[i];
+        if (c[0] < b.south || c[0] > b.north || c[1] < b.west || c[1] > b.east) continue;
+        cand.push({ lat: c[0], lng: c[1], lim: c[2], type: 5, cnt: 1, booth: c[4] ? 1 : 0, name: c[5] || '' });
+      }
+    }
     cand.sort((a, b2) => {
       const pa = a.type === 3 ? 1 : 0, pb = b2.type === 3 ? 1 : 0;
       if (pa !== pb) return pa - pb;
@@ -1121,7 +1177,7 @@
     const small = zoom < 15.5;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      const arr = [c.lat, c.lng, c.lim, c.type, c.cnt, c.name];
+      const arr = camTuple(c);
       const mk = new naver.maps.Marker({
         position: toLatLng(c.lat, c.lng), map: S.map, icon: camIcon(arr, small, false),
         zIndex: c.type === 3 ? 300 : 420
@@ -1144,7 +1200,7 @@
     const small = zoom < 15.5;
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
-      const arr = [c.lat, c.lng, c.lim, c.type, c.cnt, c.name];
+      const arr = camTuple(c);
       const lv = camLevelConflict(c.name, S.progress); // v57: 고가/하부 층 불일치 의심 꼬리표
       const mk = new naver.maps.Marker({
         position: toLatLng(c.lat, c.lng), map: S.map, icon: camIcon(arr, small, true, c.side, lv), zIndex: 460
@@ -1171,6 +1227,7 @@
     const parts = [];
     if (S.camIndex) parts.push('카메라 ' + S.camIndex.total.toLocaleString('ko-KR') + '대');
     else parts.push('카메라 불러오는 중…');
+    if (S.mobileCams) parts.push('이동식·박스형 ' + S.mobileCams.length.toLocaleString('ko-KR') + '곳');
     if (S.camIndex && S.camIndex.dataDate) parts.push('기준 ' + S.camIndex.dataDate);
     if (S.mapShown && S.camShow) parts.push('지도 표시 ' + S.mapShown.toLocaleString('ko-KR'));
     if (S.pos.source === 'gps') parts.push('GPS 추적 중');
@@ -2888,6 +2945,17 @@
         corridor.push({ lat: lat, lng: lng, lim: c[2], type: c[3], cnt: c[4] || 1, name: c[5] || '', rdist: p.dist, lateral: p.lateral, side: camSideTag(p.lateral, p.side) });
       }
     }
+    // v60: 이동식·박스형 단속 지점도 같은 코리도어(경로 좌우 150m → 경고는 35m)에 합친다
+    if (S.mobileCams) {
+      for (let i = 0; i < S.mobileCams.length; i++) {
+        const c = S.mobileCams[i];
+        const lat = c[0], lng = c[1];
+        if (lat < bb.minLat - padLat || lat > bb.maxLat + padLat || lng < bb.minLng - padLng || lng > bb.maxLng + padLng) continue;
+        const p = projectToLine(lat, lng, route.line, route.cum, segIdx);
+        if (p.lateral > 150) continue;
+        corridor.push({ lat: lat, lng: lng, lim: c[2], type: 5, cnt: 1, booth: c[4] ? 1 : 0, name: c[5] || '', rdist: p.dist, lateral: p.lateral, side: camSideTag(p.lateral, p.side) });
+      }
+    }
     corridor.sort((a, b) => a.rdist - b.rdist);
     route.corridor = corridor;
     // v48: 같은 제한속도·같은 대분류(일반 과속/구간단속) 60m 이내 양방향 중복은 1개로 병합
@@ -4000,10 +4068,12 @@
     const dir = extractCamDir(c && c.name);
     const opp = !!(c && c.side === 'opp');
     const lv = lvTag || ''; // v57: 고가/하부 층 불일치 의심 꼬리표
+    const mk = camMobileKind(c); // v60: 이동식·박스형 꼬리표(박스/이동)
     warn.classList.toggle('opp', opp);
     warn.classList.toggle('lv', !!lv);
-    if (!dir && !opp && !lv) { el.classList.add('hidden'); el.innerHTML = ''; return; }
-    el.innerHTML = (opp ? '<span class="cwd-opp">반대?</span>' : '') +
+    if (!dir && !opp && !lv && !mk) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    el.innerHTML = (mk ? '<span class="cwd-mob">' + esc(mk) + '</span>' : '') +
+      (opp ? '<span class="cwd-opp">반대?</span>' : '') +
       (lv ? '<span class="cwd-lv">' + esc(lv) + '</span>' : '') +
       (dir ? '<span class="cwd-txt">' + esc(dir) + '</span>' : '');
     el.classList.remove('hidden');
@@ -4015,7 +4085,7 @@
     const warn = $('camWarn');
     if (!S.navActive || !S.route) {
       warn.classList.add('hidden');
-      warn.classList.remove('over', 'section', 'opp', 'lv');
+      warn.classList.remove('over', 'section', 'opp', 'lv', 'mob');
       updateCamDirBadge(null);
       resetCamSec();
       setOverspeed(false);
@@ -4028,7 +4098,7 @@
     const c = findUpcomingCam(S.progress);
     if (!c) {
       warn.classList.add('hidden');
-      warn.classList.remove('over', 'section', 'opp', 'lv');
+      warn.classList.remove('over', 'section', 'opp', 'lv', 'mob');
       updateCamDirBadge(null);
       resetCamSec();
       setOverspeed(false);
@@ -4038,12 +4108,15 @@
     const d = Math.max(0, c.rdist - S.progress);
     const lim = c.lim;
     const isPassing = d <= 20;
-    $('camWarnLim').textContent = lim > 0 ? String(lim) : (camMobileTag(c.name) || '!');
-    $('camWarnLim').classList.toggle('three', (lim > 0 ? String(lim) : (camMobileTag(c.name) || '!')).length >= 3 || /[가-힣]/.test(lim > 0 ? '' : (camMobileTag(c.name) || '')));
+    const mobKind = camMobileKind(c); // v60: 이동식·박스형 → 박스/이동
+    const limTxt = lim > 0 ? String(lim) : (mobKind || '!');
+    $('camWarnLim').textContent = limTxt;
+    $('camWarnLim').classList.toggle('three', limTxt.length >= 3 || /[가-힣]/.test(limTxt));
     $('camWarnDist').textContent = isPassing ? '통과!' : fmtDistShort(d);
     // 구간단속(type 2)만 원 안쪽 '구간' 글자 + 오른쪽 다크 박스(평균속도 / 남은시간) 표시
     const isSection = c.type === 2;
     warn.classList.toggle('section', isSection);
+    warn.classList.toggle('mob', Number(c.type) === 5); // v60: 이동식·박스형 표지판 = 주황 테두리/거리 알약
     if (isSection) updateCamSecPanel(c, d, lim, isPassing); else resetCamSec();
     warn.classList.remove('hidden');
     const lv = camLevelConflict(c.name, S.progress);
@@ -4647,7 +4720,7 @@
     if (S.destMarker) { try { S.destMarker.setMap(null); } catch (e) { /* noop */ } S.destMarker = null; }
     if (S.infoWin) { try { S.infoWin.close(); } catch (e) { /* noop */ } }
     $('camWarn').classList.add('hidden');
-    $('camWarn').classList.remove('over', 'section', 'opp', 'lv');
+    $('camWarn').classList.remove('over', 'section', 'opp', 'lv', 'mob');
     updateCamDirBadge(null);
     $('schoolZoneWarn').classList.add('hidden');
     $('schoolZoneWarn').classList.remove('inside');
@@ -4811,6 +4884,7 @@
       '<div class="legend-row"><span class="legend-swatch t2">80</span><span>구간단속 (단속구분 99 + 구간정보)</span></div>' +
       '<div class="legend-row"><span class="legend-swatch t4">50</span><span>OpenStreetMap 보충</span></div>' +
       '<div class="legend-row"><span class="legend-swatch t3"></span><span>기타(주정차·전용차로 등) — 속도 경고 없음</span></div>' +
+      '<div class="legend-row"><span class="legend-swatch t5">박스</span><span>이동식·박스형(부스) — v60 · 6개 지방경찰청 공개 (주황 원 · 숫자 옆 박스/이동 꼬리표)</span></div>' +
       '<table><tr><th>유형</th><th>개수</th></tr>' + typeRows + '</table>' +
       '<p style="font-size:12px;color:#9fb0c8">제한속도 분포: ' + esc(limRows) + '</p>' +
       '</div>' +
@@ -4820,7 +4894,8 @@
       '<p>초등학교 · 유치원 · 어린이집 · 특수학교 등 시설 중심 좌표 기준 (0.2° 격자 ' + Object.keys(S.szIndex.tiles || {}).length + '개 타일)</p>' +
       '</div>' : '') +
       '<div class="card">' +
-      '<div class="card-title">📚 데이터 출처</div>' + srcHtml +
+      '<div class="card-title">📚 데이터 출처</div>' +
+      '<p><b>이동식·박스형</b>: 각 지방경찰청 공개 지점 (부산·경남·강원·충북·경기남부·제주)' + (S.mobileIndex ? ' — 탑재 ' + Number(S.mobileIndex.total || 0).toLocaleString('ko-KR') + '곳 (원본 ' + Number(S.mobileIndex.rawTotal || 0).toLocaleString('ko-KR') + '곳 · 고정식 중복 제외 ' + Number(((S.mobileIndex.excluded || {}).fixedSameLimitWithin25m || 0) + ((S.mobileIndex.excluded || {}).invalidCoords || 0)).toLocaleString('ko-KR') + '곳)' : ' — 불러오는 중…') + '</p>' + srcHtml +
       '<p><b>병합 규칙</b>: ' + esc(idx.dedupe || '') + '</p>' +
       '</div>' +
       '<div class="card">' +
@@ -4838,7 +4913,7 @@
       '<li>실시간 교통상황은 네이버 지도 교통 레이어로 표시됩니다. 실시간 신호등(가로형 배지·남은 초)은 인증키를 저장한 기기에서만 켜지며, 현재 실시간 값이 있는 <b>울산광역시 교차로 398곳</b>에서만 전방 400m 접근 시 표시됩니다(서울·제주는 지금 값 없음).</li>' +
       '<li>실시간 신호등은 행정안전부 한국지역정보개발원 「교통안전 신호등 실시간 정보」(공공데이터포털 15157604) 값으로, 참고용이며 실제 점등과 다를 수 있습니다. 방향(북/동/…)은 차량 진행 방위 기준으로 고른 추정값입니다.</li>' +
       '<li>코너 1층 상가명은 OpenStreetMap에 등록된 이름으로, 실제와 다르거나 누락될 수 있습니다(없으면 도로명으로 표시).</li>' +
-      '<li>실시간 이동식(암행) 단속 위치는 포함되지 않습니다.</li>' +
+      '<li>실시간 이동식(암행) 단속 위치는 포함되지 않습니다. 공개된 이동식·박스형 단속 지점(v60)은 주황색 배지로 표시합니다.</li>' +
       '<li>데이터 기준일 이후 새로 설치된 카메라는 반영되지 않을 수 있습니다.</li>' +
       '<li>원천의 「단속구분」 코드 정의는 공개되어 있지 않아, 유형 분류는 데이터 패턴(제한속도·구간정보 유무)을 기준으로 한 자체 해석입니다. 실제 단속 내용은 현장 표지판과 관리기관이 기준입니다.</li>' +
       '<li>위치·제한속도는 공개자료 기준이므로 현장과 다를 수 있습니다. 참고용으로만 사용하세요.</li>' +
@@ -6595,6 +6670,7 @@
     updateStatusLine();
     updateRecenter();
     loadIndex();
+    loadMobileBox(); // v60: 이동식·박스형 단속 지점 (cameras/mobile_box.json 1회 fetch · 실패해도 고정식 내비 정상)
     loadHipass();
     loadSzIndex();
     startGeo();
@@ -6609,11 +6685,12 @@
     setVoiceVol(S.voiceVol); // v37: 저장된 안내 음량을 슬라이더 UI·GainNode 에 반영
     syncVoiceUI(); // v57: 저장된 음소거 상태(첫 방문 기본 음소거)를 사이드바·설정 UI 에 반영
     window.__nav = S;
-    window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime, dedup: dedupCameras, dir: extractCamDir, sideTag: camSideTag, icon: camIcon, dirBadge: updateCamDirBadge, proj: projectToLine, mobileTag: camMobileTag, isWarn: isWarnCam, levelTag: camLevelTag, levelConflict: camLevelConflict, onOverpassAt: onOverpassAt, isOverpassManeuver: isOverpassManeuver, rampZone: inRampZone }; // v37 진단용 · v40 통과 차임 · v48 60m 중복 병합 · v56 방향 라벨/반대 차선 · v57 박스형/고가 층 구분/램프 보호
+    window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime, dedup: dedupCameras, dir: extractCamDir, sideTag: camSideTag, icon: camIcon, dirBadge: updateCamDirBadge, proj: projectToLine, mobileTag: camMobileTag, mobileKind: camMobileKind, isWarn: isWarnCam, levelTag: camLevelTag, levelConflict: camLevelConflict, onOverpassAt: onOverpassAt, isOverpassManeuver: isOverpassManeuver, rampZone: inRampZone }; // v37 진단용 · v40 통과 차임 · v48 60m 중복 병합 · v56 방향 라벨/반대 차선 · v57 박스형/고가 층 구분/램프 보호
     window.__navWp = { get list() { return WP_LIST; }, max: WP_MAX, markers: () => S.wpMarkers.length, drawMarkers: drawWaypointMarkers, render: renderWaypoints, kmUrl: kmDirectionsUrl, parseKakao: parseKakaoRoute, parseOsrm: parseRoute, remaining: remainingWaypoints, apply: applyWaypoints, addPlace: wpAddPlace, clearFloat: wpClearFloatAction, paintArrows: paintRouteArrows, layoutArrows: layoutRouteArrows }; // v52 경유지·화살표 진단·검증용
     window.__nav57 = { updateTurnCard, setPosition, buildTurnList, turnEffective: turnEffectiveProgress, resetTurnAdv: resetTurnAdvance, updateTurnAdvance, setView3d, toggleVoice, setSidebarCollapsed, wpClearFloat: wpClearFloatAction, drivingZoom, carPivot: CAR_PIVOT, inRampZone }; // v57 진단·검증용
     window.__nav58 = { overpassKind: overpassArrowKind, arrowSvg: TURN_ARROW_SVG, describe: describeManeuver, buildTurnSvg: buildTurnSvg, buildOverpassSvg: buildOverpassSvg, shortBlockText: shortBlockText, updateTurnCard: updateTurnCard, continueNoWp: continueToDestWithoutWaypoints, restoreBase: restoreBaseRoute, wpDestKey: wpDestKey, clearFloat: wpClearFloatAction, get origRoute() { return S.origRoute; } }; // v58 진단·검증용
     window.__nav59 = { version: 59, overpassKind: overpassArrowKind, arrowSvg: TURN_ARROW_SVG, describe: describeManeuver, buildTurnSvg: buildTurnSvg, buildOverpassSvg: buildOverpassSvg, overpassIconBody: overpassIconBody, overpassIconSvg: overpassIconSvg, shortBlockText: shortBlockText, updateTurnCard: updateTurnCard, setTurnArrow: setTurnArrow, setTurnDiagram: setTurnDiagram, continueNoWp: continueToDestWithoutWaypoints, restoreBase: restoreBaseRoute, wpDestKey: wpDestKey, clearFloat: wpClearFloatAction }; // v59 진단·검증용
+    window.__nav60 = { version: 60, loadMobile: loadMobileBox, mobile: () => S.mobileCams, mobileIndex: () => S.mobileIndex, mobileKind: camMobileKind, camTuple: camTuple, camIcon: camIcon, isWarn: isWarnCam, dedup: dedupCameras, updateCameraHud: updateCameraHud, loadRouteCameras: loadRouteCameras, renderInfo: renderInfo, renderMapCameras: renderMapCameras }; // v60 이동식·박스형 진단·검증용
     window.__navSz = { buildSchoolZones: buildSchoolZones, findSchoolZone: findSchoolZone, updateSchoolZoneHud: updateSchoolZoneHud, drawSchoolZoneLines: drawSchoolZoneLines, clearSchoolZoneLines: clearSchoolZoneLines }; // v47 진단·검증용
   }
 
