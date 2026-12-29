@@ -1838,6 +1838,9 @@
     if (st) { st.classList.toggle('on', has); st.classList.toggle('off', !has); }
     if (txt) txt.textContent = has ? '키 저장됨 · 카카오모빌리티 실시간 길찾기 사용' : '키 없음 · OSRM 무료 길찾기 사용';
     if (inp) inp.placeholder = has ? ('저장됨 (' + kmMaskKey(S.km.key) + ') · 바꾸려면 새 키 입력') : 'REST API 키 입력';
+    // v55: ⓘ 팝업의 현재 길찾기 엔진 1줄도 즉시 갱신
+    const ie = $('infoKmEngine');
+    if (ie) ie.textContent = '현재 길찾기: ' + (has ? '카카오모빌리티 (실시간 교통)' : 'OSRM (무료 · 교통 미반영)');
   }
   function kmSetKey(raw) {
     const k = String(raw || '').replace(/\s+/g, '');
@@ -4348,6 +4351,7 @@
     const el = $('infoContent');
     const idx = S.camIndex;
     if (!idx) { el.innerHTML = '<div class="hint">데이터 정보를 불러오는 중…</div>'; return; }
+    const kmStateLine = '현재 길찾기: ' + ((S.km && S.km.key) ? '카카오모빌리티 (실시간 교통)' : 'OSRM (무료 · 교통 미반영)');
     const tc = idx.typeCounts || {};
     const types = idx.types || {};
     const lc = idx.limitCounts || {};
@@ -4365,6 +4369,10 @@
         (s.used ? ' · 사용 ' + Number(s.used).toLocaleString('ko-KR') + '행' : '') + '</p>';
     });
     el.innerHTML =
+      '<div class="card" id="infoKmCard">' +
+      '<div class="card-title">🧭 길찾기 엔진</div>' +
+      '<p id="infoKmEngine">' + esc(kmStateLine) + '</p>' +
+      '</div>' +
       '<div class="card">' +
       '<div class="card-title">📸 탑재된 무인단속 카메라</div>' +
       '<p>총 <b>' + Number(idx.total).toLocaleString('ko-KR') + '곳</b> (30m 이내 중복 병합 후) · 생성일 ' + esc(idx.generatedAt || '') + '</p>' +
@@ -4586,7 +4594,30 @@
     receiveRemoteText(body, m.title || '');
   }
 
+  // v55: {"cmd":"set_kmkey","key":"..."} 또는 SET_KMKEY:<key> → 카카오모빌리티 키 자동 저장
+  function parseRemoteKmCmd(raw) {
+    const text = String(raw == null ? '' : raw).replace(/^\uFEFF/, '').trim();
+    if (!text) return '';
+    if (text.charAt(0) === '{') {
+      try {
+        const o = JSON.parse(text);
+        if (o && typeof o === 'object' && String(o.cmd || '').trim().toLowerCase() === 'set_kmkey' && o.key != null) {
+          return String(o.key).replace(/\s+/g, '');
+        }
+      } catch (e) { /* JSON 아님 → 아래 SET_KMKEY 형식 확인 */ }
+    }
+    const m = text.match(/^SET_KMKEY\s*:\s*(.+)$/i);
+    return m ? m[1].replace(/\s+/g, '') : '';
+  }
+
   async function receiveRemoteText(raw, title) {
+    const rk = parseRemoteKmCmd(raw);
+    if (rk) {
+      // 목적지 검색으로 넘기지 않고 키만 저장 (키 값은 로그·토스트에 표시하지 않음)
+      kmSetKey(rk);
+      toast('카카오 실시간 길찾기 키 저장 완료!', 4000);
+      return;
+    }
     const parsed = parseRemoteText(raw, title);
     if (!parsed) { toast('📱 폰에서 받은 내용을 해석하지 못했습니다', 4000); return; }
     unlockAudio();
@@ -4659,7 +4690,7 @@
     S.remoteOn = remoteLoadOn();
     remoteSetUI();
     if (S.remoteOn) remoteStart();
-    window.__navRemote = { parse: parseRemoteText, parseUrl: parseMapUrl, state: function () { return { on: S.remoteOn, ch: S.remoteCh, sseOpen: S.remote.sseOpen, pollOk: S.remote.pollOk, lastTime: S.remote.lastTime, startedAt: S.remote.startedAt }; } };
+    window.__navRemote = { parse: parseRemoteText, parseUrl: parseMapUrl, parseKmCmd: parseRemoteKmCmd, apply: receiveRemoteText, state: function () { return { on: S.remoteOn, ch: S.remoteCh, sseOpen: S.remote.sseOpen, pollOk: S.remote.pollOk, lastTime: S.remote.lastTime, startedAt: S.remote.startedAt }; } };
   }
 
   function decodeSafe(s) {
