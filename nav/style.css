@@ -22,7 +22,7 @@ html, body {
    지도 부분(변환 전 평면에서는 화면 밖 위쪽)이 잘려 나간다(화면 상단 20%가 빈칸으로 보임). 페이지 스크롤은 html,body overflow:hidden 이 막는다. */
 #mapTilt {
   position: fixed; inset: 0; z-index: 1;
-  transform-origin: 50% 78%;
+  transform-origin: 50% 71%;
   transform: perspective(1050px) rotateX(0deg) scale(1);
   transition: transform 0.35s ease;
   will-change: transform;
@@ -260,7 +260,7 @@ body.sb-collapsed .sidebar { display: none; }
   box-shadow: 0 8px 24px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .06);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
-.tc-head { display: flex; align-items: center; gap: 3px; padding: 1px 2px 6px 1px; }
+.tc-head { display: flex; align-items: center; gap: 3px; padding: 1px 2px 6px 1px; position: relative; }
 .turn-arrow {
   flex: 0 0 88px; flex-shrink: 0; width: 88px; height: 74px; display: flex; align-items: center; justify-content: center;
   font-size: 34px; line-height: 1; font-weight: 600; color: #3b9bff;
@@ -269,6 +269,13 @@ body.sb-collapsed .sidebar { display: none; }
 /* v32: 유니코드 화살표(↰ ↱ ↖ ↗ ↶ ↑ ◎ ↻) 대신 인라인 SVG — 테슬라 리눅스 크로미움에서도 100% 렌더 */
 /* v45: 44px → v46: 56×48 → v47: 72×60 → v48: 88×74 · SVG 100% 꽉 차게 확대 */
 .turn-arrow svg { display: block; width: 100%; height: 100%; overflow: visible; }
+/* v57: 고가도로 진입·주행 step 이면 턴 카드 화살표 아래에 작은 '고가' 알약 배지 */
+.turn-ovp {
+  position: absolute; left: 45px; top: 62px; transform: translateX(-50%); z-index: 2; pointer-events: none;
+  padding: 1px 7px 2px; border-radius: 999px; background: #f59e0b; color: #111827;
+  font-size: 11px; font-weight: 800; line-height: 1.2; letter-spacing: -0.2px; white-space: nowrap;
+  border: 1.5px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .55);
+}
 .tc-headtext { flex: 1; min-width: 0; }
 .turn-dist { margin-bottom: 4px; font-size: 45px; font-weight: 700; line-height: 1; letter-spacing: -0.6px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .turn-dist small { font-size: 22px; font-weight: 700; margin-left: 1px; color: #d7dee9; }
@@ -285,9 +292,12 @@ body.sb-collapsed .sidebar { display: none; }
 .tc-list { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0; gap: 2px; }
 .tl-row { display: flex; align-items: center; gap: 4px; }
 .tl-row .tl-txt { display: flex; flex-direction: column; line-height: 1.12; min-width: 0; }
-.tl-row .tl-txt b { font-size: 12.5px; font-weight: 600; color: #fff; letter-spacing: -.3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tl-row .tl-txt span { font-size: 10px; font-weight: 500; color: #a9b5c6; white-space: normal; word-break: keep-all; overflow-wrap: break-word; }
-.tl-turn .tl-txt b { font-size: 12.5px; }
+.tl-row .tl-txt b { font-size: 15px; font-weight: 700; color: #ffffff; letter-spacing: -.3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tl-row .tl-txt span { font-size: 12px; font-weight: 500; color: #a9b5c6; white-space: normal; word-break: keep-all; overflow-wrap: break-word; }
+.tl-turn .tl-txt b { font-size: 15px; }
+/* v57: 아래 카드 다음 방향 미리보기 — 거리(밝은 흰색)는 더 크게, 방향/장소 글자(연한 회색)도 조금 더 크게 */
+.tl-next .tl-txt b { font-size: 16.5px; color: #ffffff; }
+.tl-next .tl-txt span { font-size: 12.5px; color: #a9b5c6; }
 .tl-x {
   flex: none; width: 13px; height: 13px; border-radius: 50%; background: var(--red); color: #fff;
   font-size: 7px; font-weight: 600; display: flex; align-items: center; justify-content: center;
@@ -377,6 +387,14 @@ body.sb-collapsed .sidebar { display: none; }
   font-size: 11px; font-weight: 800; line-height: 1.25; letter-spacing: -0.3px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, .5);
 }
+.cwd-lv {
+  display: inline-block; padding: 2px 4px; border-radius: 5px; background: #b45309; color: #fff;
+  font-size: 11px; font-weight: 800; line-height: 1.25; letter-spacing: -0.3px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .5);
+}
+/* v57: 고가도로 층 불일치 의심(lv) — 표지판·거리 알약만 opacity .45 로 흐리게 (삭제 없음) */
+.cam-warn.lv .cam-warn-circle, .cam-warn.lv .cam-warn-dist { opacity: .45; filter: grayscale(.45); }
+.cam-warn.lv .cam-warn-side { opacity: .6; }
 /* 반대 차선 추정(opp): 표지판·거리 알약만 흐리게 (알림·음성은 그대로 유지) */
 .cam-warn.opp .cam-warn-circle, .cam-warn.opp .cam-warn-dist { opacity: .48; filter: grayscale(.45); }
 .cam-warn.opp .cam-warn-side { opacity: .6; }
@@ -606,6 +624,15 @@ body.sb-collapsed .sidebar { display: none; }
 .bb-spacer { flex: 1; }
 .bb-dest { font-size: 15px; font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; max-width: 34vw; }
 .bb-via { font-size: 13px; font-weight: 600; color: #fdba74; background: rgba(249, 115, 22, .16); padding: 2px 8px; border-radius: 9px; }
+/* v57: 경유지가 있을 때 지도 왼쪽 아래 '경유 취소' 알약 버튼 (하단 바·여백 위 안전 위치) */
+.wp-clear-float {
+  position: fixed; left: calc(var(--sb-w) + 12px); bottom: 62px; z-index: 492;
+  height: 36px; padding: 0 16px; border-radius: 999px; border: 1.5px solid rgba(255, 160, 150, .75);
+  background: rgba(120, 22, 18, .92); color: #fff; font-size: 15px; font-weight: 700; letter-spacing: -.2px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .45); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+}
+.wp-clear-float:active { transform: scale(.96); background: rgba(160, 30, 24, .96); }
+#simBar:not(.hidden) ~ .wp-clear-float { bottom: 104px; }
 
 /* ---------- 시뮬레이션 바 / 상태줄 ---------- */
 .sim-bar {
@@ -830,6 +857,16 @@ body.view3d #mapWrap .pos-baby { transform: rotate(var(--map-rot-inv, 0deg)) sca
 /* v56: 반대 차선 추정 카메라 핀 = 흐리게 + 작은 '반대?' 꼬리표 */
 .cam-badge.opp { opacity: .48; filter: grayscale(.5); }
 .cam-ico.opp .cam-dot { opacity: .48; }
+/* v57: 고가/하부 층 불일치 의심(lv) — opacity .45 + '하부?'/'고가?' 꼬리표 */
+.cam-badge.lv { opacity: .45; filter: grayscale(.45); }
+.cam-ico.lv .cam-dot { opacity: .45; }
+.cam-lv-tag {
+  position: absolute; left: 50%; bottom: -5px; transform: translateX(-50%) rotate(var(--map-rot-inv, 0deg));
+  padding: 1px 4px; border-radius: 5px; background: rgba(180, 83, 9, .95); color: #fff;
+  font-size: 10px; font-weight: 700; line-height: 1.25; letter-spacing: -0.3px; white-space: nowrap;
+  border: 1px solid rgba(255, 255, 255, .6); box-shadow: 0 1px 5px rgba(0, 0, 0, .55); pointer-events: none;
+}
+.cam-opp-tag ~ .cam-lv-tag { bottom: 10px; }
 .cam-opp-tag {
   position: absolute; left: 50%; bottom: -5px; transform: translateX(-50%) rotate(var(--map-rot-inv, 0deg));
   padding: 1px 4px; border-radius: 5px; background: rgba(51, 65, 85, .95); color: #fff;
@@ -848,6 +885,8 @@ body.view3d #mapWrap .pos-baby { transform: rotate(var(--map-rot-inv, 0deg)) sca
 .cam-badge.school { background: #dc2626; color: #fff; } /* v47: 어린이보호구역 안 단속카메라도 빨간 원 */
 .cam-badge.inroute { outline: 3px solid rgba(56, 189, 248, .95); }
 .cam-badge.nolim { font-size: 14px; }
+.cam-badge.t3 { background: #dc2626; color: #fff; }
+.cam-badge.mob { background: #d97706; color: #fff; }
 .cam-dot { width: 14px; height: 14px; border-radius: 50%; background: #94a3b8; border: 2px solid #e2e8f0; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
 
 /* Leaflet */

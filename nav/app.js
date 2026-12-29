@@ -43,6 +43,16 @@
   let WP_LIST = [];
   /* 🔊 내비 안내 음량(v37) — 이 기기 localStorage(nav_voice_vol_v1, 기본 100%) */
   const VOICE_VOL_KEY = 'nav_voice_vol_v1';
+  /* v57: 음성 안내 ON/OFF 저장 — 최초 방문(저장값 없음)은 음소거(false) 기본값 */
+  const VOICE_ON_KEY = 'nav_voice_on_v1';
+  function loadVoiceOn() {
+    try {
+      const raw = localStorage.getItem(VOICE_ON_KEY);
+      if (raw == null) return false;
+      return raw === '1';
+    } catch (e) { return false; }
+  }
+  function saveVoiceOn(on) { try { localStorage.setItem(VOICE_ON_KEY, on ? '1' : '0'); } catch (e) { /* noop */ } }
   function loadVoiceVol() {
     try {
       const raw = localStorage.getItem(VOICE_VOL_KEY);
@@ -59,8 +69,13 @@
   const TILT_COS = Math.cos(TILT.deg * Math.PI / 180);
   const TILT_SIN = Math.sin(TILT.deg * Math.PI / 180);
   const VIEW3D_KEY = 'nav_view3d_v1';
+  // v57: 최초 방문(저장값 없음)은 3D 주행 뷰 기본값 · 사용자가 2D/3D 를 고르면 그 값 유지
   function loadView3d() {
-    try { return localStorage.getItem(VIEW3D_KEY) === '1'; } catch (e) { return false; }
+    try {
+      const raw = localStorage.getItem(VIEW3D_KEY);
+      if (raw == null) return true;
+      return raw === '1';
+    } catch (e) { return true; }
   }
   // v47: 어린이보호구역 (schoolzones/, 0.2° 격자 타일) — 법령 기본 반경 300m · 경로 좌우 120m 이내 매칭
   const SZ_GRID = 0.2;
@@ -93,7 +108,7 @@
     rot: { raf: 0, active: false, from: 0, to: 0, t0: 0, dur: 0 },
     dragJustEnded: 0,
     route: null, progress: 0, navActive: false, destination: null,
-    voiceOn: true, voiceVol: loadVoiceVol(), camShow: true,
+    voiceOn: loadVoiceOn(), voiceVol: loadVoiceVol(), camShow: true,
     audioCtx: null, audioUnlocked: false, masterGain: null, audioEl: null, curClip: null,
     activeNodes: [], etaBufs: new Map(), etaPlan: null, camBufs: new Map(), camPlan: null,
     lastAudioErr: '', autoBlockToastShown: false, autoBlockBound: false, ttsBroken: false,
@@ -107,6 +122,7 @@
     ann: { man: new Set(), cam: new Set(), over: new Set(), camPass: new Set(), camWatched: null, arrived: false },
     camSec: { key: '', t: 0, prog: 0, sumD: 0, sumT: 0 },
     offRouteSince: 0, rerouting: false, lastRerouteAt: 0, rerouteRetry: null, // v54: 경로 이탈 30m·2초 자동 재탐색 · 8초 쿨다운 · 실패 시 4초 후 1회 재시도
+    turnAdv: { nearIdx: 0, headingAtNear: null, advancedIdx: 0 }, // v57: 좌/우 전환 후 턴 카드 즉시 다음 step 전환
     geoDenied: false, lastGeo: null, moveTimer: null, zoomTimer: null,
     toastTimer: null,
     shopCache: new Map(), shopPending: new Map(), shopToken: 0, shopNet: { ovFail: 0, kkFail: 0 },
@@ -152,16 +168,19 @@
     return Math.max(10, Math.round(m / 10) * 10) + 'm';
   }
   function typeLabelFull(t) {
-    return { 0: '속도 단속', 1: '신호·과속 단속', 2: '구간단속', 3: '기타(주정차·전용차로 등)', 4: 'OpenStreetMap 보충' }[t] || '단속';
+    return { 0: '속도 단속', 1: '신호·과속 단속', 2: '구간단속', 3: '기타(주정차·박스·이동식 등)', 4: 'OpenStreetMap 보충' }[t] || '단속';
   }
 
   /* ---------------- 지도 기하 ---------------- */
   // 경로 폴리라인에 점을 투영: 경로상 거리(routeDist), 옆거리(lateral)
-  function projectToLine(lat, lng, line, cum, segIdx) {
+  // v57: progWin(현재 S.progress)이 주어지면 경로상 그 앞뒤 구간 우선 창(–120m ~ +350m) 안에서만 먼저 매칭해
+  //  입체 램프에서 겹치는 다른 층·반대편 경로선으로 점프하지 않게 한다. 창 안 매칭이 120m 넘게 멀 때만 전체 재탐색(40m 이내일 때만 채택).
+  function projectToLine(lat, lng, line, cum, segIdx, progWin) {
     const ky = 110540, kx = Math.cos(lat * Math.PI / 180) * 111320;
     const px = lng * kx, py = lat * ky;
     let bestD2 = Infinity;
     let best = { dist: 0, lateral: Infinity, side: 0, lat: lat, lng: lng, seg: 0 };
+    let winLo = -Infinity, winHi = Infinity; // v57: 창 매칭 중에는 후보 거리도 창 안으로 제한
     const test = (i) => {
       const a = line[i], b = line[i + 1];
       const ax = a[1] * kx, ay = a[0] * ky, bx = b[1] * kx, by = b[0] * ky;
@@ -169,6 +188,8 @@
       const L2 = dx * dx + dy * dy;
       let t = L2 === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / L2;
       if (t < 0) t = 0; else if (t > 1) t = 1;
+      const candDist = cum[i] + (cum[i + 1] - cum[i]) * t;
+      if (candDist < winLo || candDist > winHi) return;
       const qx = ax + dx * t, qy = ay + dy * t;
       const d2 = (px - qx) * (px - qx) + (py - qy) * (py - qy);
       if (d2 < bestD2) {
@@ -177,7 +198,7 @@
         const cross = dx * (py - qy) - dy * (px - qx);
         const segLen = Math.sqrt(L2);
         best = {
-          dist: cum[i] + (cum[i + 1] - cum[i]) * t,
+          dist: candDist,
           lateral: Math.sqrt(d2),
           side: segLen > 0 ? -cross / segLen : 0,
           lat: a[0] + (b[0] - a[0]) * t,
@@ -186,6 +207,21 @@
         };
       }
     };
+    let windowTried = false;
+    if (progWin != null && isFinite(progWin) && cum && cum.length === line.length && line.length > 1) {
+      windowTried = true;
+      winLo = progWin - 120; winHi = progWin + 350;
+      const lo0 = winLo, hi0 = winHi;
+      let lo = 0, hi = line.length - 2;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid + 1] <= lo0) lo = mid + 1; else hi = mid; }
+      let end = lo;
+      while (end < line.length - 2 && cum[end] < hi0) end++;
+      for (let i = lo; i <= end; i++) test(i);
+      winLo = -Infinity; winHi = Infinity;
+      if (bestD2 !== Infinity && Math.sqrt(bestD2) <= 120) return best;
+    }
+    const winBest = best, winD2 = bestD2;
+    if (windowTried) { bestD2 = Infinity; best = { dist: 0, lateral: Infinity, side: 0, lat: lat, lng: lng, seg: 0 }; }
     if (segIdx) {
       const cell = 0.005;
       const ci = Math.floor(lat / cell), cj = Math.floor(lng / cell);
@@ -197,6 +233,7 @@
       }
     }
     if (bestD2 === Infinity) for (let i = 0; i < line.length - 1; i++) test(i);
+    if (windowTried && winD2 !== Infinity && (bestD2 === Infinity || Math.sqrt(bestD2) > 40)) return winBest;
     return best;
   }
 
@@ -314,7 +351,7 @@
      내 차 위치 화면 좌표(가로 50% · 세로 78%)를 회전 피벗으로 CSS rotate(-heading)을 건다.
      지도 중심이 곧 피벗(래퍼 중심)이므로 추종 중에는 “지도 중심 = 내 차 위치”만 유지하면,
      어떤 각도로 돌려도 내 차는 항상 (50%, 78%)에 있고 화살표(pos-rot heading)는 화면 12시(↑)를 본다. */
-  const CAR_PIVOT = { x: 0.5, y: 0.78 };
+  const CAR_PIVOT = { x: 0.5, y: 0.71 }; // v57: 78% → 71% (아기 얼굴 마커 아래 여백만큼 위로)
   function normDeg(d) { d = ((d % 360) + 360) % 360; return d > 180 ? d - 360 : d; }
   function shortestDelta(from, to) { return ((((to - from) % 360) + 540) % 360) - 180; }
 
@@ -651,7 +688,8 @@
   // 네이버 지도 줌(정수): 기존 Leaflet 17.8(≤50km/h) → 18, 16.5(≥70km/h) → 17
   function drivingZoom(speedKmh) {
     const sp = (speedKmh == null || isNaN(speedKmh)) ? 0 : speedKmh;
-    return sp < 60 ? 18 : 17;
+    // v57: 기본 주행 추종 줌을 1단계 축소 (18/17 → 17/16)
+    return sp < 60 ? 17 : 16;
   }
 
   function followZoomFor(speedKmh) {
@@ -822,23 +860,29 @@
       '<div class="pop-sub">공공데이터포털 기준 · 참고용으로만 사용</div></div>';
   }
 
-  function camIcon(c, small, inRoute, side) {
+  function camIcon(c, small, inRoute, side, lvTag) {
     const lim = c[2], t = c[3];
     const opp = side === 'opp'; // v56: 반대 차선 추정 → 흐리게 + '반대?' 표기 (알림은 그대로 유지)
     const oppTag = opp ? '<div class="cam-opp-tag">반대?</div>' : '';
+    const lv = lvTag || ''; // v57: 고가/하부 층 불일치 의심 → 흐림 + '하부?'/'고가?' 꼬리표
+    const lvTagHtml = lv ? '<div class="cam-lv-tag">' + esc(lv) + '</div>' : '';
+    const mob = camMobileTag(c[5] || ''); // v57: 이동식/박스형 명시 카메라
     let html;
-    if (t === 3) {
-      html = '<div class="cam-ico' + (opp ? ' opp' : '') + '"><div class="cam-dot"></div>' + oppTag + '</div>';
+    if (t === 3 && !(lim > 0) && !mob) {
+      html = '<div class="cam-ico' + (opp ? ' opp' : '') + (lv ? ' lv' : '') + '"><div class="cam-dot"></div>' + oppTag + lvTagHtml + '</div>';
     } else {
       const cls = ['cam-badge', 't' + t];
       // v47: 어린이보호구역 안 단속카메라(30km/h·어린이/school)도 빨간 원 · 구간단속(t2) = 보라 · 그 외 = 빨강
       if (small) cls.push('small');
       if (inRoute) cls.push('inroute');
       if (opp) cls.push('opp');
+      if (lv) cls.push('lv');
+      if (mob) cls.push('mob');
       let txt;
       if (lim > 0) txt = String(lim);
+      else if (mob) { cls.push('nolim'); txt = mob; }
       else { cls.push('nolim'); txt = (t === 2 ? '구간' : '📷'); }
-      html = '<div class="cam-ico"><div class="' + cls.join(' ') + '">' + txt + '</div>' + oppTag + '</div>';
+      html = '<div class="cam-ico' + (lv ? ' lv' : '') + '"><div class="' + cls.join(' ') + '">' + txt + '</div>' + oppTag + lvTagHtml + '</div>';
     }
     return {
       content: html,
@@ -908,6 +952,68 @@
   function camSideTag(lateral, signed) {
     if (!(lateral > 4)) return 'center';
     return signed >= 0 ? 'same' : 'opp';
+  }
+
+  /* ---------------- v57: 박스형/이동식/다기능 카메라 + 고가도로 층 구분(최선 노력) ---------------- */
+  // 이름에 명시적으로 '이동식·박스형·다기능 단속·암행'이 있을 때만 이동식/박스형으로 판정한다.
+  // (예: '용이동', '메가박스' 같은 지명·상호는 제외 — 데이터에 명시된 건수는 사실상 0건)
+  function camMobileTag(name) {
+    const s = String(name || '');
+    if (/박스형/.test(s)) return '박스';
+    if (/이동식|다기능\s*단속|다기능\s*카메라/.test(s)) return '이동';
+    if (/(?:^|[\s(])암행/.test(s)) return '이동';
+    return '';
+  }
+  // v57: 속도제한이 있는 카메라(기타 type 3 포함) + 속도제한 미표기라도 이동식/박스형으로 명시된 카메라는 표시·알림에 포함
+  function isWarnCam(c) {
+    if (!c) return false;
+    if (Number(c.lim) > 0) return true;
+    return !!camMobileTag(c.name);
+  }
+  // 카메라 이름이 도로 층(고가 위 / 하부·지하차도)을 시사하는지
+  function camLevelTag(name) {
+    const s = String(name || '');
+    if (!s) return '';
+    if (/하부|지하차도|교각|측면|고가\s*밑|고가\s*아래/.test(s)) return 'under';
+    if (/고가/.test(s)) return 'over';
+    return '';
+  }
+  function isOverpassManeuver(m) {
+    if (!m) return false;
+    const txt = String(m.kakaoGuidance || '') + ' ' + String(m.kakaoName || '') + ' ' + String(m.road || '');
+    if (/옆길|지하차도/.test(txt)) return false;
+    if (Number(m.kakaoType) === 14) return true;
+    return /고가/.test(txt);
+  }
+  function isUnderpassManeuver(m) {
+    if (!m) return false;
+    const txt = String(m.kakaoGuidance || '') + ' ' + String(m.kakaoName || '') + ' ' + String(m.road || '');
+    if (Number(m.kakaoType) === 15) return true;
+    return /지하차도/.test(txt);
+  }
+  // 현재 진행거리(prog) 시점에 고가도로 위를 달리고 있는지 — 앞선 안내(고가 진입/옆길·지하차도)로 추정
+  function onOverpassAt(prog) {
+    const ms = (S.route && S.route.maneuvers) || [];
+    let on = false;
+    for (let i = 0; i < ms.length; i++) {
+      const m = ms[i];
+      if (m.dist > prog + 5) break;
+      if (m.type === 'arrive') break;
+      const txt = String(m.kakaoGuidance || '') + ' ' + String(m.kakaoName || '') + ' ' + String(m.road || '');
+      if (isUnderpassManeuver(m) || /옆길|출구/.test(txt)) on = false;
+      else if (isOverpassManeuver(m)) on = true;
+    }
+    return on;
+  }
+  // 고가 위 주행 + 카메라 이름이 '하부/지하차도/교각/측면' → '하부?' · 고가 밖 주행 + 카메라 이름이 '고가' → '고가?'
+  // (GPS·공공데이터에 고도(z)가 없어 완벽 분리는 불가 — 안전상 삭제하지 않고 흐림 + 꼬리표만)
+  function camLevelConflict(name, prog) {
+    const lv = camLevelTag(name);
+    if (!lv) return '';
+    const on = onOverpassAt(prog == null ? (S.progress || 0) : prog);
+    if (on && lv === 'under') return '하부?';
+    if (!on && lv === 'over') return '고가?';
+    return '';
   }
 
   function openCamPopup(marker, c) {
@@ -1021,8 +1127,9 @@
     for (let i = 0; i < list.length; i++) {
       const c = list[i];
       const arr = [c.lat, c.lng, c.lim, c.type, c.cnt, c.name];
+      const lv = camLevelConflict(c.name, S.progress); // v57: 고가/하부 층 불일치 의심 꼬리표
       const mk = new naver.maps.Marker({
-        position: toLatLng(c.lat, c.lng), map: S.map, icon: camIcon(arr, small, true, c.side), zIndex: 460
+        position: toLatLng(c.lat, c.lng), map: S.map, icon: camIcon(arr, small, true, c.side, lv), zIndex: 460
       });
       naver.maps.Event.addListener(mk, 'click', () => openCamPopup(mk, arr));
       S.corridorMarkers.push(mk);
@@ -2223,12 +2330,15 @@
       route.viaCount = wps.length;
       S.route = route;
       S.progress = 0;
+      const wasNavActive = S.navActive; // v57: 안내 시작 시 왼쪽 메뉴 자동 접기 판별
       S.navActive = true;
+      if (!wasNavActive && !opts.reroute) setSidebarCollapsed(true); // v57: 경로 안내 시작 → 왼쪽 사이드바 자동 접힘 ('펼치기'로 언제든 열기)
       S.overview = false; // v46: 새 경로 계산 → 전체 보기 해제
       S.progDrawn = -1;
       S.roadGeo = null;
       S.ann = { man: new Set(), cam: new Set(), over: new Set(), camPass: new Set(), camWatched: null, arrived: false };
       S.offRouteSince = 0;
+      resetTurnAdvance(); // v57: 새 경로 → 턴 카드 즉시 전환 상태 초기화
       clearTimeout(S.rerouteRetry); S.rerouteRetry = null; // v54: 새 경로가 잡히면 예약된 재시도 취소
       drawRoute(route);
       renderMapCameras();
@@ -2293,6 +2403,21 @@
 
   // v54: 경로 이탈 자동 재탐색 — 하단 토스트 + "경로를 이탈하여 재탐색합니다." 음성(P2) → 현재 위치에서 다시 계산
   //  실패 시 4초 후 1회 자동 재시도(목적지가 바뀌거나 안내가 종료되면 중단)
+  // v57: 램프 구간 보호 — fork/on ramp/off ramp 150m 이내에서는 이탈 판정을 50m · 3초로 완화
+  //  (입체 램프에서 GPS 가 옆 차로·아래 도로로 편향돼도 정상 주행 중 오작동 재탐색 방지)
+  const RAMP_ZONE_M = 150;
+  const OFF_ROUTE_M = 30, OFF_ROUTE_MS = 2000;
+  const RAMP_OFF_M = 50, RAMP_OFF_MS = 3000;
+  function inRampZone(prog) {
+    const ms = (S.route && S.route.maneuvers) || [];
+    for (let i = 0; i < ms.length; i++) {
+      const m = ms[i];
+      if (m.type === 'fork' || m.type === 'on ramp' || m.type === 'off ramp') {
+        if (Math.abs(m.dist - prog) <= RAMP_ZONE_M) return true;
+      }
+    }
+    return false;
+  }
   const REROUTE_COOLDOWN_MS = 8000; // 터널·고가도로 GPS 흔들림으로 API 과다 호출 방지
   const REROUTE_RETRY_MS = 4000;
   async function rerouteFromHere(lat, lng) {
@@ -2306,7 +2431,7 @@
     playClip('reroute', { prio: 2 });
     let rt = null;
     try {
-      rt = await computeRoute(dest, origin, { waypoints: wps });
+      rt = await computeRoute(dest, origin, { waypoints: wps, reroute: true });
     } finally { S.rerouting = false; }
     if (rt) return;
     // v54: 경로 계산 실패 → 4초 후 1회 자동 재시도 (목적지 변경·안내 종료 시 중단)
@@ -2316,7 +2441,7 @@
       if (S.rerouting || !S.navActive || !S.destination || S.destination !== dest) return;
       S.rerouting = true;
       S.lastRerouteAt = performance.now();
-      Promise.resolve(computeRoute(dest, origin, { waypoints: wps }))
+      Promise.resolve(computeRoute(dest, origin, { waypoints: wps, reroute: true }))
         .catch(() => null)
         .finally(() => { S.rerouting = false; });
     }, REROUTE_RETRY_MS);
@@ -2652,7 +2777,8 @@
     // → 지도 마커(drawCorridorMarkers) · HUD/음성/통과 차임(updateCameraHud) 모두 같은 병합 목록을 쓴다
     const near = dedupCameras(corridor.filter((c) => c.lateral <= 35));
     route.nearCams = near;
-    route.warnCams = near.filter((c) => c.lim > 0 && c.type !== 3);
+    // v57: 속도제한 있는 기타(type 3) 카메라 + 이동식/박스형으로 명시된 카메라까지 경고 대상에 포함
+    route.warnCams = near.filter(isWarnCam);
     renderMapCameras();
     drawCorridorMarkers();
     updateCameraHud(S.sim.on ? S.sim.speed : S.pos.speed);
@@ -3045,6 +3171,57 @@
     return null;
   }
 
+  /* ---------------- v57: 좌/우 전환 후 턴 카드 즉시 다음 step 전환 ----------------
+     GPS 지연으로 S.progress 가 교차로를 바로 넘기지 못해도,
+     ① 교차로 15m 이내를 한 번이라도 찍고 ② 진행 heading 이 40° 이상 돌아 ③ 새 도로 방향과 맞으면 즉시 다음 maneuver 로 넘긴다.
+     (진행거리가 교차로 12m 전에 도달했거나, 찍었던 거리가 다시 멀어져도 같은 조건이면 전환) */
+  function resetTurnAdvance() {
+    S.turnAdv = { nearIdx: 0, headingAtNear: null, advancedIdx: 0 };
+  }
+  function turnEffectiveProgress() {
+    let pr = S.progress;
+    const ta = S.turnAdv;
+    if (ta && ta.advancedIdx && S.route) {
+      const ms = S.route.maneuvers || [];
+      for (let i = 0; i < ms.length; i++) {
+        if (ms[i].idx === ta.advancedIdx && pr < ms[i].dist + 1.6) { pr = ms[i].dist + 1.6; break; }
+      }
+    }
+    return pr;
+  }
+  function routeHeadingAfter(dist, ahead) {
+    if (!S.route || !S.route.totalDist) return null;
+    const total = S.route.totalDist;
+    const a = pointAtDist(S.route, Math.min(total, dist + 6));
+    const b = pointAtDist(S.route, Math.min(total, dist + (ahead || 24)));
+    if (hav(a.lat, a.lng, b.lat, b.lng) < 4) return null;
+    return bearing(a.lat, a.lng, b.lat, b.lng);
+  }
+  function updateTurnAdvance() {
+    if (!S.route || !S.navActive) return;
+    if (!S.turnAdv) resetTurnAdvance();
+    const ta = S.turnAdv;
+    const next = findNextManeuver(turnEffectiveProgress());
+    if (!next || next.type === 'arrive') return;
+    const d = next.dist - S.progress;
+    if (d <= 15 && d >= -80 && ta.nearIdx !== next.idx) {
+      ta.nearIdx = next.idx;
+      ta.headingAtNear = S.pos.heading;
+    }
+    if (ta.nearIdx !== next.idx || ta.headingAtNear == null || S.pos.heading == null) return;
+    const afterH = routeHeadingAfter(next.dist, 24);
+    if (afterH == null) return;
+    const h = S.pos.heading;
+    const rot = Math.abs(shortestDelta(ta.headingAtNear, h));
+    const aligned = Math.abs(shortestDelta(h, afterH)) <= 35;
+    const geoPassed = S.progress >= next.dist - 12;
+    const stuckBehind = d > 15;
+    if (rot >= 40 && aligned && (geoPassed || d <= 40 || stuckBehind)) {
+      ta.advancedIdx = next.idx;
+      ta.nearIdx = 0; ta.headingAtNear = null;
+    }
+  }
+
   function shortBlockText(desc, k) {
     if (desc.kind === 'arrive') return '목적지';
     if (desc.merge) return '후 합류'; // v45: 합류 목록 행은 "<거리> 후 합류"
@@ -3146,9 +3323,10 @@
       '</svg>';
   }
 
-  function buildTurnList(next, desc, d, k, shown) {
+  function buildTurnList(next, desc, d, k, shown, isPreview) {
     // "✕ 거리 지나가세요" 행은 표시하지 않음 (SVG 교차로 다이어그램의 빨간 ✕ 표시는 그대로 유지)
-    return '<div class="tl-row tl-turn"><div class="tl-txt"><b>' + fmtDistShort(d) + '</b><span>' + esc(shortBlockText(desc, k)) + '</span></div></div>';
+    // v57: 아래 카드 다음 방향 미리보기(isPreview)는 거리(밝은 흰색)·방향 글자(연회색)를 더 크게
+    return '<div class="tl-row tl-turn' + (isPreview ? ' tl-next' : '') + '"><div class="tl-txt"><b>' + fmtDistShort(d) + '</b><span>' + esc(shortBlockText(desc, k)) + '</span></div></div>';
   }
 
   /* ---------------- 차선 안내 바 (OSRM intersections[].lanes — 실제 데이터 있을 때만) ---------------- */
@@ -3426,7 +3604,10 @@
     const card = $('turnCard');
     if (!S.route || !S.navActive) { card.classList.add('hidden'); hideLaneBar(); updateRoadPill(); return; }
     card.classList.remove('hidden');
-    const next = findNextManeuver(S.progress);
+    updateTurnAdvance(); // v57: 전환 후 즉시 다음 step 으로 넘겼는지 반영
+    const next = findNextManeuver(turnEffectiveProgress());
+    const ovpEl = $('turnOvp');
+    if (ovpEl) ovpEl.classList.toggle('hidden', !(next && next.type !== 'arrive' && isOverpassManeuver(next))); // v57: 고가 진입·주행 step 이면 화살표 아래 '고가' 배지
     if (!next) {
       hideLaneBar();
       setTurnArrow('arrive');
@@ -3510,7 +3691,7 @@
         const aDesc = describeManeuver(afterNext);
         const aD = Math.max(0, afterNext.dist - next.dist);
         $('turnSvg').innerHTML = buildTurnSvg(afterNext, aDesc, aD, []);
-        $('turnList').innerHTML = buildTurnList(afterNext, aDesc, aD, 0, []);
+        $('turnList').innerHTML = buildTurnList(afterNext, aDesc, aD, 0, [], true);
         body.classList.remove('hidden');
       } else {
         body.classList.add('hidden');
@@ -3675,14 +3856,18 @@
   }
 
   // v56: 왼쪽 단속 배지 아래 방향 라벨(→ 일광초교 · 부산방향 · 상행) + 반대 차선 추정이면 '반대?' 칩 · 배지 흐림
-  function updateCamDirBadge(c) {
+  function updateCamDirBadge(c, lvTag) {
     const warn = $('camWarn'), el = $('camWarnDir');
     if (!warn || !el) return;
     const dir = extractCamDir(c && c.name);
     const opp = !!(c && c.side === 'opp');
+    const lv = lvTag || ''; // v57: 고가/하부 층 불일치 의심 꼬리표
     warn.classList.toggle('opp', opp);
-    if (!dir && !opp) { el.classList.add('hidden'); el.innerHTML = ''; return; }
-    el.innerHTML = (opp ? '<span class="cwd-opp">반대?</span>' : '') + (dir ? '<span class="cwd-txt">' + esc(dir) + '</span>' : '');
+    warn.classList.toggle('lv', !!lv);
+    if (!dir && !opp && !lv) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    el.innerHTML = (opp ? '<span class="cwd-opp">반대?</span>' : '') +
+      (lv ? '<span class="cwd-lv">' + esc(lv) + '</span>' : '') +
+      (dir ? '<span class="cwd-txt">' + esc(dir) + '</span>' : '');
     el.classList.remove('hidden');
   }
 
@@ -3692,7 +3877,7 @@
     const warn = $('camWarn');
     if (!S.navActive || !S.route) {
       warn.classList.add('hidden');
-      warn.classList.remove('over', 'section', 'opp');
+      warn.classList.remove('over', 'section', 'opp', 'lv');
       updateCamDirBadge(null);
       resetCamSec();
       setOverspeed(false);
@@ -3705,7 +3890,7 @@
     const c = findUpcomingCam(S.progress);
     if (!c) {
       warn.classList.add('hidden');
-      warn.classList.remove('over', 'section', 'opp');
+      warn.classList.remove('over', 'section', 'opp', 'lv');
       updateCamDirBadge(null);
       resetCamSec();
       setOverspeed(false);
@@ -3715,16 +3900,19 @@
     const d = Math.max(0, c.rdist - S.progress);
     const lim = c.lim;
     const isPassing = d <= 20;
-    $('camWarnLim').textContent = lim > 0 ? String(lim) : '!';
-    $('camWarnLim').classList.toggle('three', (lim > 0 ? String(lim) : '!').length >= 3);
+    $('camWarnLim').textContent = lim > 0 ? String(lim) : (camMobileTag(c.name) || '!');
+    $('camWarnLim').classList.toggle('three', (lim > 0 ? String(lim) : (camMobileTag(c.name) || '!')).length >= 3 || /[가-힣]/.test(lim > 0 ? '' : (camMobileTag(c.name) || '')));
     $('camWarnDist').textContent = isPassing ? '통과!' : fmtDistShort(d);
     // 구간단속(type 2)만 원 안쪽 '구간' 글자 + 오른쪽 다크 박스(평균속도 / 남은시간) 표시
     const isSection = c.type === 2;
     warn.classList.toggle('section', isSection);
     if (isSection) updateCamSecPanel(c, d, lim, isPassing); else resetCamSec();
     warn.classList.remove('hidden');
-    updateCamDirBadge(c);
+    const lv = camLevelConflict(c.name, S.progress);
+    updateCamDirBadge(c, lv);
     setSpeedLimitBadge(lim > 0 ? lim : null);
+
+    // v57: 속도제한 없는 이동식/박스형 카메라는 과속 기준·표지판 숫자가 없으므로 과속 발광 없이 주의 배지로만 표시
 
     // v41 최종: 50km/h 이하는 +7% (30→32.1 · 40→42.8 · 50→53.5), 그 초과는 +5km/h (60→65 · 70→75 · 80→85 · 100→105 · 110→115)
     const overLimit = lim <= 50 ? lim * 1.07 : lim + 5;
@@ -3851,18 +4039,23 @@
     updateHudSpeed(speedKmh);
 
     if (onRoute) {
-      const p = projectToLine(lat, lng, S.route.line, S.route.cum);
+      const p = projectToLine(lat, lng, S.route.line, S.route.cum, null, S.progress); // v57: 현재 진행거리 앞뒤 창 우선 매칭(램프 층 점프 방지)
       if (p.lateral <= 120 && p.dist >= S.progress - 120) {
+        if (p.dist < S.progress - 40) resetTurnAdvance();
         S.progress = Math.min(S.route.totalDist, p.dist);
       }
       // v54: 이탈 판정 30m · 2초 유지 → 자동 재탐색 (8초 쿨다운 · 시뮬·fromReroute 제외)
-      const off = p.lateral > 30 && p.dist > 5;
+      // v57: 램프 구간 150m 이내는 50m · 3초로 완화
+      const rampZone = inRampZone(S.progress);
+      const offLim = rampZone ? RAMP_OFF_M : OFF_ROUTE_M;
+      const offHold = rampZone ? RAMP_OFF_MS : OFF_ROUTE_MS;
+      const off = p.lateral > offLim && p.dist > 5;
       if (off) {
         if (!S.offRouteSince) S.offRouteSince = performance.now();
         else {
           const tOff = performance.now();
           const cooled = !S.lastRerouteAt || tOff - S.lastRerouteAt > REROUTE_COOLDOWN_MS;
-          if (tOff - S.offRouteSince > 2000 && !S.rerouting && !S.sim.on && cooled) {
+          if (tOff - S.offRouteSince > offHold && !S.rerouting && !S.sim.on && cooled) {
             S.offRouteSince = 0;
             if (!opts.fromReroute) rerouteFromHere(lat, lng);
           }
@@ -3971,7 +4164,7 @@
       setOverspeed(false);
       setSpeedLimitBadge(null);
       $('camWarn').classList.add('hidden');
-      $('camWarn').classList.remove('opp');
+      $('camWarn').classList.remove('opp', 'lv');
       updateCamDirBadge(null);
       $('schoolZoneWarn').classList.add('hidden');
       $('schoolZoneWarn').classList.remove('inside');
@@ -4292,6 +4485,7 @@
     S.progress = 0;
     clearTimeout(S.rerouteRetry); S.rerouteRetry = null; // v54: 안내 종료 → 예약된 재시도 취소
     S.offRouteSince = 0;
+    resetTurnAdvance(); // v57
     // v52: 안내 종료 시 경유지 자동 초기화 (메모리 전용 · localStorage 저장 안 함)
     clearTimeout(S.wpRecomputeTimer);
     WP_LIST = [];
@@ -4315,7 +4509,7 @@
     if (S.destMarker) { try { S.destMarker.setMap(null); } catch (e) { /* noop */ } S.destMarker = null; }
     if (S.infoWin) { try { S.infoWin.close(); } catch (e) { /* noop */ } }
     $('camWarn').classList.add('hidden');
-    $('camWarn').classList.remove('over', 'section', 'opp');
+    $('camWarn').classList.remove('over', 'section', 'opp', 'lv');
     updateCamDirBadge(null);
     $('schoolZoneWarn').classList.add('hidden');
     $('schoolZoneWarn').classList.remove('inside');
@@ -4341,15 +4535,18 @@
     if (ex) ex.classList.toggle('hidden', !S.sbCollapsed);
   }
 
-  function toggleVoice() {
-    S.voiceOn = !S.voiceOn;
+  function syncVoiceUI() {
     const lbl = $('voiceLbl');
     if (lbl) lbl.textContent = S.voiceOn ? '소리 켬' : '소리 끔';
     const vb = $('btnVoice');
     if (vb) vb.classList.toggle('muted', !S.voiceOn);
     const t = $('setVoice');
-    t.textContent = S.voiceOn ? 'ON' : 'OFF';
-    t.classList.toggle('on', S.voiceOn);
+    if (t) { t.textContent = S.voiceOn ? 'ON' : 'OFF'; t.classList.toggle('on', S.voiceOn); }
+  }
+  function toggleVoice() {
+    S.voiceOn = !S.voiceOn;
+    saveVoiceOn(S.voiceOn); // v57: 직접 켜면 그 값 저장 유지 (최초 기본은 음소거)
+    syncVoiceUI();
     if (!S.voiceOn) stopVoice();
   }
 
@@ -5252,6 +5449,8 @@
     if ($('wpAdd')) { $('wpAdd').disabled = full; $('wpAdd').classList.toggle('hidden', full); }
     if ($('wpClear')) $('wpClear').disabled = n === 0;
     if ($('wpApply')) $('wpApply').disabled = n === 0;
+    // v57: 경유지가 있으면 지도 왼쪽 아래 '경유 취소' 알약 버튼 노출
+    if ($('wpClearFloat')) $('wpClearFloat').classList.toggle('hidden', n === 0);
     wpBadgeUpdate();
     updateBottomBar();
   }
@@ -5365,6 +5564,20 @@
     positionWpPanel();
     toast('경유지 ' + had + '곳을 모두 삭제했습니다', 1600);
     scheduleWpRecompute();
+  }
+
+  // v57: 지도 좌하단 '경유 취소' — 경유지 전부 삭제 + 즉시 경로 재계산
+  function wpClearFloatAction() {
+    if (!WP_LIST.length) return;
+    const had = WP_LIST.length;
+    WP_LIST = [];
+    clearTimeout(S.wpRecomputeTimer);
+    resetWpAddForm();
+    renderWaypoints();
+    drawWaypointMarkers();
+    positionWpPanel();
+    toast('경유지 ' + had + '곳을 모두 삭제했습니다', 1600);
+    if (S.destination) applyWaypoints(true); // 데바운스 없이 바로 재계산
   }
 
   // 추가·제거·순서 이동 뒤 목적지가 있으면 잠깐 모아서 자동 재계산
@@ -5998,6 +6211,7 @@
     $('btnFavorites').addEventListener('click', toggleFavPanel);
     $('favClose').addEventListener('click', closeFavPanel);
     // 🛣️ v52: 경유지 패널 (최대 5곳 · 추가·제거·▲▼ 순서 이동)
+    if ($('wpClearFloat')) $('wpClearFloat').addEventListener('click', wpClearFloatAction);
     $('btnWaypoints').addEventListener('click', toggleWpPanel);
     $('wpClose').addEventListener('click', closeWpPanel);
     $('wpList').addEventListener('click', onWpListClick);
@@ -6193,9 +6407,11 @@
     }
     setInterval(updateBottomBar, 15000);
     setVoiceVol(S.voiceVol); // v37: 저장된 안내 음량을 슬라이더 UI·GainNode 에 반영
+    syncVoiceUI(); // v57: 저장된 음소거 상태(첫 방문 기본 음소거)를 사이드바·설정 UI 에 반영
     window.__nav = S;
-    window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime, dedup: dedupCameras, dir: extractCamDir, sideTag: camSideTag, icon: camIcon, dirBadge: updateCamDirBadge, proj: projectToLine }; // v37 진단용 · v40 통과 차임 · v48 60m 중복 병합 · v56 방향 라벨/반대 차선
-    window.__navWp = { get list() { return WP_LIST; }, max: WP_MAX, markers: () => S.wpMarkers.length, drawMarkers: drawWaypointMarkers, render: renderWaypoints, kmUrl: kmDirectionsUrl, parseKakao: parseKakaoRoute, parseOsrm: parseRoute, remaining: remainingWaypoints, apply: applyWaypoints, addPlace: wpAddPlace, paintArrows: paintRouteArrows, layoutArrows: layoutRouteArrows }; // v52 경유지·화살표 진단·검증용
+    window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime, dedup: dedupCameras, dir: extractCamDir, sideTag: camSideTag, icon: camIcon, dirBadge: updateCamDirBadge, proj: projectToLine, mobileTag: camMobileTag, isWarn: isWarnCam, levelTag: camLevelTag, levelConflict: camLevelConflict, onOverpassAt: onOverpassAt, isOverpassManeuver: isOverpassManeuver, rampZone: inRampZone }; // v37 진단용 · v40 통과 차임 · v48 60m 중복 병합 · v56 방향 라벨/반대 차선 · v57 박스형/고가 층 구분/램프 보호
+    window.__navWp = { get list() { return WP_LIST; }, max: WP_MAX, markers: () => S.wpMarkers.length, drawMarkers: drawWaypointMarkers, render: renderWaypoints, kmUrl: kmDirectionsUrl, parseKakao: parseKakaoRoute, parseOsrm: parseRoute, remaining: remainingWaypoints, apply: applyWaypoints, addPlace: wpAddPlace, clearFloat: wpClearFloatAction, paintArrows: paintRouteArrows, layoutArrows: layoutRouteArrows }; // v52 경유지·화살표 진단·검증용
+    window.__nav57 = { updateTurnCard, setPosition, buildTurnList, turnEffective: turnEffectiveProgress, resetTurnAdv: resetTurnAdvance, updateTurnAdvance, setView3d, toggleVoice, setSidebarCollapsed, wpClearFloat: wpClearFloatAction, drivingZoom, carPivot: CAR_PIVOT, inRampZone }; // v57 진단·검증용
     window.__navSz = { buildSchoolZones: buildSchoolZones, findSchoolZone: findSchoolZone, updateSchoolZoneHud: updateSchoolZoneHud, drawSchoolZoneLines: drawSchoolZoneLines, clearSchoolZoneLines: clearSchoolZoneLines }; // v47 진단·검증용
   }
 
