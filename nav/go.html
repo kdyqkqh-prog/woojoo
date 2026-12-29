@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>네이버지도 열기</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: #0b0f14;
+    color: #e8edf4;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    padding: 24px 18px calc(24px + env(safe-area-inset-bottom));
+  }
+  .card {
+    width: 100%; max-width: 420px;
+    background: #141a22;
+    border: 1px solid #232c38;
+    border-radius: 20px;
+    padding: 26px 20px 20px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+  }
+  .icon {
+    width: 46px; height: 46px; border-radius: 14px;
+    background: #03c75a; color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 19px; letter-spacing: -.5px;
+    margin-bottom: 16px;
+  }
+  .status {
+    font-size: 19px; font-weight: 700; line-height: 1.4;
+    margin: 0 0 6px; word-break: keep-all; overflow-wrap: anywhere;
+  }
+  .status .q { color: #fff; }
+  .sub {
+    font-size: 13px; color: #8795a8; margin: 0 0 20px; line-height: 1.5;
+    min-height: 18px; word-break: keep-all; overflow-wrap: anywhere;
+  }
+  .sub.err { color: #ff8a8a; }
+  .btn {
+    display: flex; align-items: center; justify-content: center;
+    width: 100%; min-height: 54px;
+    border-radius: 14px;
+    font-size: 17px; font-weight: 700; letter-spacing: -.2px;
+    text-decoration: none; cursor: pointer;
+    transition: transform .08s ease, background .15s ease;
+  }
+  .btn:active { transform: scale(.985); }
+  .btn.primary { background: #1f7cff; color: #fff; }
+  .btn.primary[aria-disabled="true"] { background: #22344d; color: #6f87a6; pointer-events: none; }
+  .btn.secondary {
+    margin-top: 10px;
+    background: #1d2632; color: #dbe6f5;
+    border: 1px solid #2b3746;
+  }
+  .btn.secondary[aria-disabled="true"] { color: #5d6b7d; pointer-events: none; }
+  .btn.search {
+    margin-top: 10px;
+    background: #03c75a; color: #05230f;
+  }
+  .btn.search[hidden] { display: none; }
+  .spinner {
+    width: 16px; height: 16px; margin-right: 9px;
+    border: 2px solid rgba(255, 255, 255, .3);
+    border-top-color: #fff; border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .meta {
+    margin: 16px 2px 0; font-size: 12px; color: #5f6f83;
+    display: flex; justify-content: space-between; gap: 10px;
+  }
+  .meta:empty { display: none; }
+  .meta span:last-child { text-align: right; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="icon" aria-hidden="true">N</div>
+    <p class="status" id="status">네이버지도 여는 중...</p>
+    <p class="sub" id="sub">잠시만 기다려 주세요.</p>
+
+    <a class="btn primary" id="btnRoute" aria-disabled="true" href="#">네이버지도 길찾기 열기</a>
+    <a class="btn secondary" id="btnNav" aria-disabled="true" href="#">바로 내비 안내 시작</a>
+    <a class="btn search" id="btnSearch" href="#" hidden>네이버지도에서 검색</a>
+
+    <div class="meta" id="meta"></div>
+  </main>
+
+<script>
+(function () {
+  'use strict';
+
+  var APPNAME = 'https://kdyqkqh-prog.github.io';
+  var params = new URLSearchParams(window.location.search);
+  var rawQ = params.get('q') || '';
+  var mode = (params.get('mode') || 'route').toLowerCase() === 'nav' ? 'nav' : 'route';
+
+  var state = {
+    rawQuery: rawQ,
+    mode: mode,
+    placeName: '',
+    address: '',
+    dlat: null,
+    dlng: null,
+    placeNameResult: '',
+    routeUrl: '',
+    navUrl: '',
+    searchUrl: '',
+    error: ''
+  };
+  window.__goState = state;
+
+  var $status = document.getElementById('status');
+  var $sub = document.getElementById('sub');
+  var $btnRoute = document.getElementById('btnRoute');
+  var $btnNav = document.getElementById('btnNav');
+  var $btnSearch = document.getElementById('btnSearch');
+  var $meta = document.getElementById('meta');
+
+  function escHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+
+  /* 공유 텍스트에서 장소명 추출 */
+  function parseQuery(text) {
+    var lines = String(text || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    var kept = [];
+    for (var i = 0; i < lines.length; i++) {
+      var l = lines[i];
+      if (/^\[[^\]]*\]$/.test(l)) continue;            // [네이버 지도] 같은 헤더
+      if (/^https?:\/\//i.test(l)) continue;             // URL 줄
+      if (/naver\.me/i.test(l)) continue;                // naver.me 단축 링크
+      kept.push(l.replace(/^\[[^\]]*\]\s*/, '').trim());
+    }
+    // 제목처럼 양 끝 대괄호로 쌓인 헤더 패턴([네이버 지도] 등)과 빈 줄 제거 후 남은 것
+    var placeName = kept.length ? kept[0] : '';
+    var address = '';
+    for (var j = 1; j < kept.length; j++) {
+      if (/(특별시|광역시|특별자치시|도|시|군|구|읍|면|동|로|길)\s*\d/.test(kept[j]) || /\d/.test(kept[j])) {
+        address = kept[j]; break;
+      }
+    }
+    if (!placeName) {
+      // 헤더·URL을 걷어내고 아무것도 없으면 원본에서 URL이 아닌 첫 줄, 그것도 없으면 원본 전체
+      var plain = lines.filter(function (l) { return !/^https?:\/\//i.test(l) && !/naver\.me/i.test(l); });
+      placeName = plain.length ? plain[0].replace(/^\[[^\]]*\]\s*/, '').trim() : String(text || '').trim();
+      if (address && address === placeName) address = '';
+    } else if (placeName === address) {
+      address = '';
+    }
+    return { placeName: placeName, address: address };
+  }
+
+  function buildUrls(place, lat, lng) {
+    var enc = encodeURIComponent(place);
+    var q = 'dlat=' + encodeURIComponent(lat) + '&dlng=' + encodeURIComponent(lng) +
+            '&dname=' + enc + '&appname=' + encodeURIComponent(APPNAME);
+    var route = 'nmap://route/car?' + q;
+    var nav = 'nmap://navigation?' + q;
+    var search = 'nmap://search?query=' + enc;
+    return { route: route, nav: nav, search: search };
+  }
+
+  function setLink($el, url) {
+    if (url) {
+      $el.setAttribute('href', url);
+      $el.setAttribute('aria-disabled', 'false');
+    } else {
+      $el.setAttribute('href', '#');
+      $el.setAttribute('aria-disabled', 'true');
+    }
+  }
+
+  function showSearchFallback(msg) {
+    state.error = msg || '검색 결과가 없습니다';
+    $status.innerHTML = '<span class="q">' + escHtml(state.placeName || '장소') + '</span> 네이버지도를 열 수 없어요';
+    $sub.textContent = state.error + ' · 아래 버튼으로 네이버지도 앱에서 검색해 보세요.';
+    $sub.classList.add('err');
+    if (state.placeName) {
+      state.searchUrl = 'nmap://search?query=' + encodeURIComponent(state.placeName);
+      $btnSearch.setAttribute('href', state.searchUrl);
+      $btnSearch.hidden = false;
+    } else {
+      $btnSearch.hidden = true;
+    }
+    $btnRoute.setAttribute('aria-disabled', 'true');
+    $btnNav.setAttribute('aria-disabled', 'true');
+    $meta.innerHTML = state.placeName ? '<span>검색어: ' + escHtml(state.placeName) + '</span>' : '';
+  }
+
+  function onFound(place, lat, lng, officialName) {
+    state.dlat = lat; state.dlng = lng;
+    state.placeNameResult = officialName || place;
+    var u = buildUrls(state.placeNameResult || place, lat, lng);
+    state.routeUrl = u.route;
+    state.navUrl = u.nav;
+    state.searchUrl = u.search;
+
+    $status.innerHTML = '<span class="q">' + escHtml(state.placeNameResult || place) + '</span> 네이버지도 여는 중...';
+    $sub.textContent = '길찾기 화면을 자동으로 엽니다. 안 열리면 아래 버튼을 눌러 주세요.';
+    $sub.classList.remove('err');
+
+    setLink($btnRoute, u.route);
+    setLink($btnNav, u.nav);
+    $btnSearch.setAttribute('href', u.search);
+    $btnSearch.hidden = true;
+
+    var coords = Number(lat).toFixed(4) + ', ' + Number(lng).toFixed(4);
+    $meta.innerHTML = '<span>' + escHtml(coords) + '</span><span>' + escHtml(state.placeNameResult || place) + '</span>';
+
+    state.autoUrl = mode === 'nav' ? u.nav : u.route;
+    // 자동으로 네이버지도 앱 스킴으로 이동
+    setTimeout(function () {
+      try { window.location.href = state.autoUrl; } catch (e) { /* 버튼으로 열기 */ }
+    }, 120);
+  }
+
+  var parsed = parseQuery(rawQ);
+  state.placeName = parsed.placeName;
+  state.address = parsed.address;
+
+  if (!state.placeName) {
+    $status.textContent = '장소를 찾을 수 없어요';
+    $sub.textContent = '공유할 때 장소 이름이 포함되도록 다시 시도해 주세요.';
+    $sub.classList.add('err');
+    state.error = 'empty query';
+    return;
+  }
+
+  $status.innerHTML = '<span class="q">' + escHtml(state.placeName) + '</span> 네이버지도 여는 중...';
+  $meta.innerHTML = '<span>검색 중…</span><span>' + escHtml(state.placeName) + '</span>';
+
+  function fail(msg) { showSearchFallback(msg); }
+
+  function runSearch() {
+    var k = window.kakao;
+    if (!k || !k.maps || typeof k.maps.load !== 'function') {
+      fail('카카오 지도 SDK를 불러오지 못했습니다');
+      return;
+    }
+    k.maps.load(function () {
+      if (!k.maps.services || !k.maps.services.Places) {
+        fail('장소 검색 서비스를 사용할 수 없습니다');
+        return;
+      }
+      var places = new k.maps.services.Places();
+      var tried = 0;
+      var queries = [state.placeName];
+      if (state.address && state.address !== state.placeName) queries.push(state.address);
+
+      function tryNext() {
+        if (tried >= queries.length) { fail('검색 결과가 없습니다'); return; }
+        var query = queries[tried++];
+        places.keywordSearch(query, function (data, status) {
+          if (status === k.maps.services.Status.OK && data && data.length) {
+            var first = data[0];
+            var lat = first.y, lng = first.x;
+            if (!lat || !lng) { tryNext(); return; }
+            onFound(state.placeName, lat, lng, first.place_name || first.placeName || state.placeName);
+          } else {
+            tryNext();
+          }
+        });
+      }
+      tryNext();
+    });
+  }
+
+  // SDK 스크립트는 autoload=false로 미리 로드되어 있음. 준비될 때까지 잠깐 재시도.
+  var bootTries = 0;
+  (function waitKakao() {
+    if (window.kakao && window.kakao.maps && typeof window.kakao.maps.load === 'function') { runSearch(); return; }
+    if (bootTries++ < 25) { setTimeout(waitKakao, 200); return; }
+    fail('카카오 지도 SDK를 불러오지 못했습니다');
+  })();
+})();
+</script>
+<script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
+  onerror="window.__goKakaoScriptError=true;"></script>
+</body>
+</html>
