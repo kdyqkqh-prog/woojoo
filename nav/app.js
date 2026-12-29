@@ -1796,14 +1796,74 @@
     // v39: Y자 갈림길 전용 — 진행할 가지는 진하게 + 화살촉, 반대 가지는 흐리게
     fork_right: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V15 Q12 12 9.5 10 L5 5.5" opacity=".3"/><path d="M12 21 V15 Q12 12 14.5 10 L19 5.5"/><path d="M13.9 5.2 L19.5 4.5 L18.8 10.1"/></svg>',
     fork_left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V15 Q12 12 14.5 10 L19 5.5" opacity=".3"/><path d="M12 21 V15 Q12 12 9.5 10 L5 5.5"/><path d="M10.1 5.2 L4.5 4.5 L5.2 10.1"/></svg>',
-    // v58: 고가도로 진입 — 위·직진 메인 굵은 파란 화살표 + 옆으로 갈라지는 얇은 회색 옆길 가지 (티맵식 분기 오버패스)
-    overpass_enter: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" data-kind="overpass-enter-right"><path d="M12 18.2 Q12 16.2 14.2 15.2 L19 12.8" stroke="#94a3b8" stroke-width="1.5" opacity=".9"/><path d="M16.1 11.8 L19.8 12.4 L18.1 15.7" stroke="#94a3b8" stroke-width="1.5" opacity=".9"/><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5"/></svg>',
-    overpass_enter_left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" data-kind="overpass-enter-left"><path d="M12 18.2 Q12 16.2 9.8 15.2 L5 12.8" stroke="#94a3b8" stroke-width="1.5" opacity=".9"/><path d="M7.9 11.8 L4.2 12.4 L5.9 15.7" stroke="#94a3b8" stroke-width="1.5" opacity=".9"/><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5"/></svg>',
-    // v58: 고가도로 옆길 — 위로 올라가는 고가 직진은 회색, 옆으로 빠지는 옆길만 굵은 파란 화살표
-    overpass_side_right: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" data-kind="overpass-side-right"><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5" stroke="#94a3b8" stroke-width="2.0" opacity=".8"/><path d="M12 21 V18.6 Q12 16.6 14.2 15.7 L19 13.5" stroke="currentColor" stroke-width="2.8"/><path d="M15.9 12.1 L19.8 13.2 L17.8 16.7" stroke="currentColor" stroke-width="2.6"/></svg>',
-    overpass_side_left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" data-kind="overpass-side-left"><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5" stroke="#94a3b8" stroke-width="2.0" opacity=".8"/><path d="M12 21 V18.6 Q12 16.6 9.8 15.7 L5 13.5" stroke="currentColor" stroke-width="2.8"/><path d="M8.1 12.1 L4.2 13.2 L6.2 16.7" stroke="currentColor" stroke-width="2.6"/></svg>',
+    // v59: 고가도로 화살표 4종(overpass_*)은 아래 overpassIconSvg() 가 만든다 (IMG_3180 실제 표지 스타일)
     arrive: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none"/></svg>'
   };
+  /* ---------------- 고가도로 원근 아이콘 (v59 · IMG_3180 실제 표지 참고) ----------------
+     가운데 고가 덱(차콜 아스팔트 사다리꼴 + 흰 점선 중앙선 + 밝은 난간) + 양옆 옆길 2개(고가보다 살짝 낮게 시작해 아래로 넓어짐).
+     좌표계 0 0 44 52 (cx=22) — 턴 카드 화살표(88×74)와 아래 카드 미리보기(132×124)가 같은 그림을 쓴다.
+     턴 카드 배경이 다크 네이비(#141922)라 도로면은 차콜(#222a38~#3f4b5f) + 난간·외곽은 밝은 회색·흰색(#eef3fa · #8b9bb0)으로 대비.
+     kind: 'enter'(가운데 고가로 ↑) | 'side-right'(오른쪽 옆길 ↗) | 'side-left'(왼쪽 옆길 ↖) */
+  function overpassIconBody(kind) {
+    const cx = 22, W = 44, topY = 2.5, sideTopY = 14.5, botY = 47;
+    const isSide = kind !== 'enter';
+    const toRight = kind !== 'side-left';
+    const deckL = (y) => +(15.5 - 5 * (y - 2.5) / 44.5).toFixed(2); // 덱 왼쪽 난간 x(y)
+    const deckR = (y) => +(W - deckL(y)).toFixed(2);
+    const sideL = 'M7.8 ' + sideTopY + ' L' + deckL(sideTopY) + ' ' + sideTopY + ' L10.5 ' + botY + ' L0.8 ' + botY + ' Z';
+    const sideR = 'M' + deckR(sideTopY) + ' ' + sideTopY + ' L36.2 ' + sideTopY + ' L43.2 ' + botY + ' L33.5 ' + botY + ' Z';
+    const deckD = 'M15.5 ' + topY + ' L28.5 ' + topY + ' L33.5 ' + botY + ' L10.5 ' + botY + ' Z';
+    const SIDE_ON = { fill: '#3f4c60', stroke: '#e2eaf5', sw: 1.5 };
+    const SIDE_OFF = { fill: '#242d3c', stroke: '#8b9bb0', sw: 1.15 };
+    const sL = (isSide && !toRight) ? SIDE_ON : SIDE_OFF;
+    const sR = (isSide && toRight) ? SIDE_ON : SIDE_OFF;
+    let b = '';
+    // 1) 양옆 옆길 2개
+    b += '<path d="' + sideL + '" fill="' + sL.fill + '" stroke="' + sL.stroke + '" stroke-width="' + sL.sw + '" stroke-linejoin="round"/>';
+    b += '<path d="' + sideR + '" fill="' + sR.fill + '" stroke="' + sR.stroke + '" stroke-width="' + sR.sw + '" stroke-linejoin="round"/>';
+    // 2) 가운데 고가 덱 — 진입이면 밝은 그라데이션 + 흰 난간, 옆길이면 살짝 흐리게
+    if (isSide) b += '<path d="' + deckD + '" fill="#222a38" stroke="#7f8ea4" stroke-width="1.3" stroke-linejoin="round" opacity=".92"/>';
+    else b += '<defs><linearGradient id="ovpDeck59" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f4b5f"/><stop offset="1" stop-color="#28313f"/></linearGradient></defs>' +
+      '<path d="' + deckD + '" fill="url(#ovpDeck59)" stroke="#eef3fa" stroke-width="1.7" stroke-linejoin="round"/>';
+    // 3) 난간 2줄(덱 양쪽 안쪽 가는 선) + 가운데 흰 점선 중앙선
+    if (!isSide) {
+      b += '<path d="M17.1 4.4 L12.1 46.2 M26.9 4.4 L31.9 46.2" stroke="#a7b6ca" stroke-width=".85" stroke-linecap="round" opacity=".9"/>';
+      b += '<path d="M' + cx + ' 5.2 V18.4" stroke="#f4f8fd" stroke-width="1.3" stroke-dasharray="2.1 2.3"/>';
+    }
+    // 4) 흰 굵은 화살표 — 진입: 가운데 ↑ / 옆길: 아래 가운데에서 시작해 옆길로 휘어 ↗(↖)
+    const fx = (v) => (toRight ? v : W - v);
+    let pts;
+    if (!isSide) {
+      pts = cx + ',20 29.5,30.4 25,30.4 25,50.6 19,50.6 19,30.4 14.5,30.4';
+    } else {
+      const P0 = [cx, 50.6], C1 = [cx, 42], C2 = [26.6, 33.0], B = [31.1, 25.2], u = [0.5, -0.866];
+      const hs = 3.1, hw = 6.8, hl = 9.5, N = 9;
+      const tip = [B[0] + u[0] * hl, B[1] + u[1] * hl];
+      const bez = (t) => { const m = 1 - t; return [m * m * m * P0[0] + 3 * m * m * t * C1[0] + 3 * m * t * t * C2[0] + t * t * t * B[0], m * m * m * P0[1] + 3 * m * m * t * C1[1] + 3 * m * t * t * C2[1] + t * t * t * B[1]]; };
+      const l1 = [], l2 = [];
+      for (let i = 0; i <= N; i++) {
+        const t = i / N, a = bez(Math.max(0, t - 0.02)), c = bez(Math.min(1, t + 0.02));
+        let dx = c[0] - a[0], dy = c[1] - a[1]; const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+        const q = bez(t);
+        l1.push([q[0] - dy * hs, q[1] + dx * hs]);
+        l2.push([q[0] + dy * hs, q[1] - dx * hs]);
+      }
+      const px = -u[1], py = u[0];
+      const poly = l1.concat([[B[0] + px * hw, B[1] + py * hw], tip, [B[0] - px * hw, B[1] - py * hw]], l2.reverse());
+      pts = poly.map((q) => fx(q[0]).toFixed(1) + ',' + q[1].toFixed(1)).join(' ');
+    }
+    b += '<polygon points="' + pts + '" fill="none" stroke="#3b9bff" stroke-width="4.2" stroke-linejoin="round" opacity=".38"/>';
+    b += '<polygon points="' + pts + '" fill="#ffffff" stroke="#0b1322" stroke-width="1.5" stroke-linejoin="round"/>';
+    return b;
+  }
+  function overpassIconSvg(kind, side) {
+    return '<svg viewBox="0 0 44 52" fill="none" xmlns="http://www.w3.org/2000/svg" data-kind="overpass-' + kind + (side ? '-' + side : '') + '">' + overpassIconBody(kind) + '</svg>';
+  }
+  // v59: 고가도로 4종 화살표 — 진입은 좌우 같은 아이콘(가운데 ↑), 옆길은 좌우 미러링
+  TURN_ARROW_SVG.overpass_enter = overpassIconSvg('enter', 'right');
+  TURN_ARROW_SVG.overpass_enter_left = overpassIconSvg('enter', 'left');
+  TURN_ARROW_SVG.overpass_side_right = overpassIconSvg('side-right');
+  TURN_ARROW_SVG.overpass_side_left = overpassIconSvg('side-left');
   function setTurnArrow(key) {
     const el = $('turnArrow');
     if (el) el.innerHTML = TURN_ARROW_SVG[key] || TURN_ARROW_SVG.straight;
@@ -3288,42 +3348,13 @@
     return (k + 1) + '번째 블록 ' + desc.verb;
   }
 
-  // v58: 고가도로 전용 미니 다이어그램 (아래 카드 미리보기·교차로 다이어그램 공용)
-  //  · 진입: 위·직진 고가 본선 = 흰 굵은 길 + 노란 화살촉(글로우), 옆으로 갈라지는 옆길 = 회색 얇은 길
-  //  · 옆길: 위로 올라가는 고가 직진 = 회색, 옆으로 빠지는 옆길 = 흰 굵은 길 + 노란 화살촉
+  // v59: 아래 카드 미리보기 — 턴 카드 화살표와 같은 고가도로 원근 아이콘을 132×124로 키워 그린다
+  //  (진입 = 가운데 ↑ / 옆길 = 오른쪽 또는 왼쪽 옆길로 휘는 굵은 화살표)
   function buildOverpassSvg(key) {
-    const W = 132, H = 124, KY = H / 184;
-    const Y = (y) => Math.round(y * KY * 10) / 10;
-    const carX = 66, carY = Y(170);
-    const splitY = Y(84), shoulderY = Y(48), endY = Y(24);
-    const kind = String(key || '').indexOf('overpass_side') === 0 ? 'side' : 'enter';
-    const toRight = String(key || '').indexOf('left') < 0;
-    const sideName = toRight ? 'right' : 'left';
-    const branchPath = toRight
-      ? 'M' + carX + ' ' + splitY + ' Q' + carX + ' ' + Y(64) + ' ' + (carX + 18) + ' ' + shoulderY + ' L' + (W - 28) + ' ' + endY
-      : 'M' + carX + ' ' + splitY + ' Q' + carX + ' ' + Y(64) + ' ' + (carX - 18) + ' ' + shoulderY + ' L28 ' + endY;
-    const branchTip = toRight
-      ? { x: W - 28 + 6, y: endY - 6, dx: (W - 28) - (carX + 18), dy: endY - shoulderY }
-      : { x: 28 - 6, y: endY - 6, dx: 28 - (carX - 18), dy: endY - shoulderY };
-    const straightPath = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + Y(39);
-    const strTipY = Y(26);
-    const stem = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + splitY;
-    const carPoly = '<polygon points="' + (carX - 8) + ',' + (carY + 7) + ' ' + carX + ',' + (carY - 5) + ' ' + (carX + 8) + ',' + (carY + 7) + '" fill="#ffd43b" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"/>';
-    const boldPath = (d) => '<path d="' + d + '" fill="none" stroke="#ffd43b" stroke-width="25" stroke-linecap="round" stroke-linejoin="round" opacity=".24"/>' +
-      '<path d="' + d + '" fill="none" stroke="#6f7a8b" stroke-width="19" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>' +
-      '<path d="' + d + '" fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>';
-    const dimPath = (d, w) => '<path d="' + d + '" fill="none" stroke="#8b9cb3" stroke-width="' + w + '" stroke-linecap="round" stroke-linejoin="round" opacity=".78"/>';
-    const mainHead = (tx, ty, dx, dy, s, col) => forkArrowHead(tx, ty, dx, dy, s, col, s > 12 ? ' stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"' : ' opacity=".8"');
-    const DIM = '#8b9cb3';
-    let body = '';
-    if (kind === 'enter') {
-      body = dimPath(branchPath, 10) + mainHead(branchTip.x, branchTip.y, branchTip.dx, branchTip.dy, 12, DIM) +
-        boldPath(straightPath) + mainHead(carX, strTipY, 0, -1, 15, '#ffd43b') + carPoly;
-    } else {
-      body = dimPath(straightPath, 10) + mainHead(carX, strTipY, 0, -1, 12, DIM) +
-        boldPath(stem) + boldPath(branchPath) + mainHead(branchTip.x, branchTip.y, branchTip.dx, branchTip.dy, 15, '#ffd43b') + carPoly;
-    }
-    return '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" data-kind="overpass-' + kind + '-' + sideName + '">' + body + '</svg>';
+    const k = String(key || '');
+    const isSide = k.indexOf('overpass_side') === 0 || k.indexOf('side') >= 0;
+    const kind = isSide ? (k.indexOf('left') < 0 ? 'side-right' : 'side-left') : 'enter';
+    return '<svg viewBox="0 0 132 124" xmlns="http://www.w3.org/2000/svg" data-kind="overpass-' + kind + '"><g transform="translate(13.55 0) scale(2.3846)">' + overpassIconBody(kind) + '</g></svg>';
   }
 
   // SVG 교차로 미니 다이어그램 (IMG_2863 스타일)
@@ -6582,6 +6613,7 @@
     window.__navWp = { get list() { return WP_LIST; }, max: WP_MAX, markers: () => S.wpMarkers.length, drawMarkers: drawWaypointMarkers, render: renderWaypoints, kmUrl: kmDirectionsUrl, parseKakao: parseKakaoRoute, parseOsrm: parseRoute, remaining: remainingWaypoints, apply: applyWaypoints, addPlace: wpAddPlace, clearFloat: wpClearFloatAction, paintArrows: paintRouteArrows, layoutArrows: layoutRouteArrows }; // v52 경유지·화살표 진단·검증용
     window.__nav57 = { updateTurnCard, setPosition, buildTurnList, turnEffective: turnEffectiveProgress, resetTurnAdv: resetTurnAdvance, updateTurnAdvance, setView3d, toggleVoice, setSidebarCollapsed, wpClearFloat: wpClearFloatAction, drivingZoom, carPivot: CAR_PIVOT, inRampZone }; // v57 진단·검증용
     window.__nav58 = { overpassKind: overpassArrowKind, arrowSvg: TURN_ARROW_SVG, describe: describeManeuver, buildTurnSvg: buildTurnSvg, buildOverpassSvg: buildOverpassSvg, shortBlockText: shortBlockText, updateTurnCard: updateTurnCard, continueNoWp: continueToDestWithoutWaypoints, restoreBase: restoreBaseRoute, wpDestKey: wpDestKey, clearFloat: wpClearFloatAction, get origRoute() { return S.origRoute; } }; // v58 진단·검증용
+    window.__nav59 = { version: 59, overpassKind: overpassArrowKind, arrowSvg: TURN_ARROW_SVG, describe: describeManeuver, buildTurnSvg: buildTurnSvg, buildOverpassSvg: buildOverpassSvg, overpassIconBody: overpassIconBody, overpassIconSvg: overpassIconSvg, shortBlockText: shortBlockText, updateTurnCard: updateTurnCard, setTurnArrow: setTurnArrow, setTurnDiagram: setTurnDiagram, continueNoWp: continueToDestWithoutWaypoints, restoreBase: restoreBaseRoute, wpDestKey: wpDestKey, clearFloat: wpClearFloatAction }; // v59 진단·검증용
     window.__navSz = { buildSchoolZones: buildSchoolZones, findSchoolZone: findSchoolZone, updateSchoolZoneHud: updateSchoolZoneHud, drawSchoolZoneLines: drawSchoolZoneLines, clearSchoolZoneLines: clearSchoolZoneLines }; // v47 진단·검증용
   }
 
