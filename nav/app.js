@@ -3312,14 +3312,15 @@
     const boldPath = (d) => '<path d="' + d + '" fill="none" stroke="#ffd43b" stroke-width="25" stroke-linecap="round" stroke-linejoin="round" opacity=".24"/>' +
       '<path d="' + d + '" fill="none" stroke="#6f7a8b" stroke-width="19" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>' +
       '<path d="' + d + '" fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>';
-    const dimPath = (d, w) => '<path d="' + d + '" fill="none" stroke="#667080" stroke-width="' + w + '" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/>';
-    const mainHead = (tx, ty, dx, dy, s, col) => forkArrowHead(tx, ty, dx, dy, s, col, s > 12 ? ' stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"' : ' opacity=".65"');
+    const dimPath = (d, w) => '<path d="' + d + '" fill="none" stroke="#8b9cb3" stroke-width="' + w + '" stroke-linecap="round" stroke-linejoin="round" opacity=".78"/>';
+    const mainHead = (tx, ty, dx, dy, s, col) => forkArrowHead(tx, ty, dx, dy, s, col, s > 12 ? ' stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"' : ' opacity=".8"');
+    const DIM = '#8b9cb3';
     let body = '';
     if (kind === 'enter') {
-      body = dimPath(branchPath, 9) + mainHead(branchTip.x, branchTip.y, branchTip.dx, branchTip.dy, 11, '#667080') +
+      body = dimPath(branchPath, 10) + mainHead(branchTip.x, branchTip.y, branchTip.dx, branchTip.dy, 12, DIM) +
         boldPath(straightPath) + mainHead(carX, strTipY, 0, -1, 15, '#ffd43b') + carPoly;
     } else {
-      body = dimPath(straightPath, 9) + mainHead(carX, strTipY, 0, -1, 11, '#667080') +
+      body = dimPath(straightPath, 10) + mainHead(carX, strTipY, 0, -1, 12, DIM) +
         boldPath(stem) + boldPath(branchPath) + mainHead(branchTip.x, branchTip.y, branchTip.dx, branchTip.dy, 15, '#ffd43b') + carPoly;
     }
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" data-kind="overpass-' + kind + '-' + sideName + '">' + body + '</svg>';
