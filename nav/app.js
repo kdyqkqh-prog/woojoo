@@ -4591,7 +4591,39 @@
       if (keys.length > 80) keys.sort((a, b) => r.seen[a] - r.seen[b]).slice(0, keys.length - 60).forEach((k) => { delete r.seen[k]; });
     }
     if (t > (r.lastTime || 0)) r.lastTime = t;
+    if (id && parseRemoteKmCmd(body)) { try { localStorage.setItem(KM_CMD_SEEN, id); } catch (e) { /* noop */ } }
     receiveRemoteText(body, m.title || '');
+  }
+
+  // v55: 페이지를 열기 전에 보내 둔 set_kmkey 메시지도 1회만 반영 (목적지 메시지는 무시)
+  const KM_CMD_SEEN = 'nav_km_cmd_seen_v1';
+  async function remoteCatchupKmKey() {
+    if (!S.remoteOn) return;
+    try {
+      const since = Math.floor(Date.now() / 1000) - 6 * 3600;
+      const res = await fetch(NTFY_BASE + '/' + encodeURIComponent(S.remoteCh) + '/json?poll=1&since=' + since, { cache: 'no-store' });
+      if (!res.ok) return;
+      const txt = await res.text();
+      let best = null;
+      txt.split('\n').forEach((line) => {
+        line = line.trim();
+        if (!line) return;
+        let m = null;
+        try { m = JSON.parse(line); } catch (e) { return; }
+        if (!m || String(m.event || 'message') !== 'message') return;
+        const k = parseRemoteKmCmd(m.message);
+        if (!k) return;
+        const t = Number(m.time) || 0;
+        if (!best || t >= best.t) best = { t: t, id: String(m.id || ''), key: k };
+      });
+      if (!best) return;
+      let seenId = '';
+      try { seenId = localStorage.getItem(KM_CMD_SEEN) || ''; } catch (e) { /* noop */ }
+      if (best.id && seenId === best.id) return;
+      kmSetKey(best.key);
+      try { if (best.id) localStorage.setItem(KM_CMD_SEEN, best.id); } catch (e) { /* noop */ }
+      toast('카카오 실시간 길찾기 키 저장 완료!', 4000);
+    } catch (e) { /* noop */ }
   }
 
   // v55: {"cmd":"set_kmkey","key":"..."} 또는 SET_KMKEY:<key> → 카카오모빌리티 키 자동 저장
@@ -4689,8 +4721,8 @@
     S.remoteCh = remoteLoadCh();
     S.remoteOn = remoteLoadOn();
     remoteSetUI();
-    if (S.remoteOn) remoteStart();
-    window.__navRemote = { parse: parseRemoteText, parseUrl: parseMapUrl, parseKmCmd: parseRemoteKmCmd, apply: receiveRemoteText, state: function () { return { on: S.remoteOn, ch: S.remoteCh, sseOpen: S.remote.sseOpen, pollOk: S.remote.pollOk, lastTime: S.remote.lastTime, startedAt: S.remote.startedAt }; } };
+    if (S.remoteOn) { remoteStart(); remoteCatchupKmKey(); }
+    window.__navRemote = { parse: parseRemoteText, parseUrl: parseMapUrl, parseKmCmd: parseRemoteKmCmd, apply: receiveRemoteText, catchupKmKey: remoteCatchupKmKey, state: function () { return { on: S.remoteOn, ch: S.remoteCh, sseOpen: S.remote.sseOpen, pollOk: S.remote.pollOk, lastTime: S.remote.lastTime, startedAt: S.remote.startedAt }; } };
   }
 
   function decodeSafe(s) {
