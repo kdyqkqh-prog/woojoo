@@ -706,6 +706,8 @@ body.sb-collapsed .sidebar { display: none; }
 /* 스택이 열린 동안 하단 도로명 알약·경유 취소는 잠시 숨겨 겹침 0 */
 body.uce-open #roadPill { display: none; }
 body.uce-open .wp-clear-float { display: none; }
+/* v63: 스택이 열린 동안 왼쪽 중앙 펼치기 버튼(>)도 숨겨 맨 위 × 버튼과 겹침 0 */
+body.uce-open .sb-expand { display: none; }
 body.uce-open .toast { bottom: 148px; }
 #simBar:not(.hidden) ~ #btnAddCam { bottom: 112px; }
 #simBar:not(.hidden) ~ #userCamEditBar { bottom: 196px; }
