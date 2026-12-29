@@ -84,8 +84,8 @@
     <p class="status" id="status">네이버지도 여는 중...</p>
     <p class="sub" id="sub">잠시만 기다려 주세요.</p>
 
-    <a class="btn primary" id="btnRoute" aria-disabled="true" href="#">네이버지도 길찾기 열기</a>
-    <a class="btn secondary" id="btnNav" aria-disabled="true" href="#">바로 내비 안내 시작</a>
+    <a class="btn primary" id="btnNav" aria-disabled="true" href="#">바로 내비 안내 시작</a>
+    <a class="btn secondary" id="btnRoute" aria-disabled="true" href="#">경로 미리보기(길찾기)</a>
     <a class="btn search" id="btnSearch" href="#" hidden>네이버지도에서 검색</a>
 
     <div class="meta" id="meta"></div>
@@ -98,7 +98,7 @@
   var APPNAME = 'https://kdyqkqh-prog.github.io';
   var params = new URLSearchParams(window.location.search);
   var rawQ = params.get('q') || '';
-  var mode = (params.get('mode') || 'route').toLowerCase() === 'nav' ? 'nav' : 'route';
+  var mode = (params.get('mode') || 'nav').toLowerCase() === 'route' ? 'route' : 'nav';
 
   var state = {
     rawQuery: rawQ,
@@ -235,8 +235,8 @@
     state.navUrl = u.nav;
     state.searchUrl = u.search;
 
-    $status.innerHTML = '<span class="q">' + escHtml(state.placeNameResult || place) + '</span> 네이버지도 여는 중...';
-    $sub.textContent = '길찾기 화면을 자동으로 엽니다. 안 열리면 아래 버튼을 눌러 주세요.';
+    $status.innerHTML = '<span class="q">' + escHtml(state.placeNameResult || place) + '</span> ' + (mode === 'nav' ? '내비 안내 시작하는 중...' : '경로 미리보기 여는 중...');
+    $sub.textContent = (mode === 'nav' ? '내비게이션을 자동으로 엽니다.' : '길찾기 화면을 자동으로 엽니다.') + ' 안 열리면 아래 버튼을 눌러 주세요.';
     $sub.classList.remove('err');
 
     setLink($btnRoute, u.route);
@@ -270,7 +270,7 @@
   }
 
   function proceed() {
-    $status.innerHTML = '<span class="q">' + escHtml(state.placeName) + '</span> 네이버지도 여는 중...';
+    $status.innerHTML = '<span class="q">' + escHtml(state.placeName) + '</span> ' + (mode === 'nav' ? '내비 안내 준비 중...' : '경로 미리보기 준비 중...');
     $meta.innerHTML = '<span>검색 중…</span><span>' + escHtml(state.placeName) + '</span>';
     waitForSdk();
   }
