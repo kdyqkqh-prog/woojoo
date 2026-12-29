@@ -646,56 +646,69 @@ body.sb-collapsed .sidebar { display: none; }
 .wp-clear-float:active { transform: scale(.96); background: rgba(160, 30, 24, .96); }
 #simBar:not(.hidden) ~ .wp-clear-float { bottom: 196px; }
 
-/* ---------- v61: 좌하단 초저투명(고스트) '단속카메라 추가' 버튼 (76×76 · 운전 중 원터치) ---------- */
+/* ---------- v61: 좌하단 '단속카메라 추가' 버튼 (76×76 · 운전 중 원터치) — v62: 투명도 0.42 · 살짝 어두운 반투명 배경 ---------- */
 .add-cam-btn {
   position: fixed; left: calc(var(--sb-w) + 12px); bottom: 62px; z-index: 491;
   width: 76px; height: 76px; padding: 0; border-radius: 22px;
   display: flex; align-items: center; justify-content: center;
   border: 1.5px solid rgba(255, 255, 255, .58);
-  background: rgba(15, 20, 28, .16); color: #fff;
-  opacity: .22; transition: opacity .15s ease, transform .12s ease;
+  background: rgba(18, 24, 34, .35); color: #fff;
+  opacity: .42; transition: opacity .15s ease, transform .12s ease;
   touch-action: manipulation;
 }
 .add-cam-btn .ic { width: 40px; height: 40px; stroke-width: 1.7; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .65)); }
-.add-cam-btn:hover, .add-cam-btn:focus-visible { opacity: .85; }
-.add-cam-btn:active { opacity: .85; transform: scale(.96); }
+.add-cam-btn:hover, .add-cam-btn:focus-visible { opacity: .9; }
+.add-cam-btn:active { opacity: .9; transform: scale(.96); }
 
-/* v61: 사용자 등록 카메라 제한속도 원터치 수정 바 — 하단 중앙 다크 반투명 · 큰 칩(height 48px ≥ 44px) */
+/* v62: 사용자 등록 카메라 제한속도 세로 스택 — #btnAddCam 바로 위(bottom 146px = 버튼 top 138 + 8px 갭)에서
+   아래→위로 촤르륵 펼쳐짐. 가로 76px(버튼과 같은 폭) × 높이 52px · gap 8px · 30 / 50 / 60 / 100 / 삭제 / × 6개 */
 .user-cam-edit {
-  position: fixed; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 497;
-  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px;
-  max-width: calc(100vw - var(--sb-w) - 280px);
-  padding: 8px 10px; border-radius: 18px;
-  background: rgba(12, 16, 23, .94); border: 1.5px solid rgba(249, 115, 22, .7);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
-  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  position: fixed; left: calc(var(--sb-w) + 12px); bottom: 146px; z-index: 497;
+  width: 76px; margin: 0; padding: 0;
+  display: flex; flex-direction: column; align-items: stretch; gap: 8px;
+  background: transparent; border: none; box-shadow: none;
 }
-.uce-chips { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; }
+@keyframes ucePop {
+  0% { opacity: 0; transform: translateY(14px) scale(.92); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.user-cam-edit:not(.hidden) > button { animation: ucePop .24s cubic-bezier(.2, .8, .3, 1) both; }
+/* 아래(30)부터 위(×)로 35ms 간격 촤르륵 */
+.user-cam-edit:not(.hidden) > button:nth-last-child(1) { animation-delay: 0ms; }
+.user-cam-edit:not(.hidden) > button:nth-last-child(2) { animation-delay: 35ms; }
+.user-cam-edit:not(.hidden) > button:nth-last-child(3) { animation-delay: 70ms; }
+.user-cam-edit:not(.hidden) > button:nth-last-child(4) { animation-delay: 105ms; }
+.user-cam-edit:not(.hidden) > button:nth-last-child(5) { animation-delay: 140ms; }
+.user-cam-edit:not(.hidden) > button:nth-last-child(6) { animation-delay: 175ms; }
 .uce-chip {
-  height: 48px; min-width: 48px; padding: 0 12px; border-radius: 13px;
-  border: 1.5px solid rgba(255, 255, 255, .2); background: #1a2539; color: #fff;
-  font-size: 19px; font-weight: 700; letter-spacing: -.4px; font-variant-numeric: tabular-nums;
+  width: 100%; height: 52px; padding: 0; border-radius: 15px;
+  border: 1.5px solid rgba(255, 255, 255, .28); background: rgba(20, 28, 42, .95); color: #fff;
+  font-size: 22px; font-weight: 800; letter-spacing: -.4px; font-variant-numeric: tabular-nums;
   display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
 }
 .uce-chip:active { background: #26364f; }
 .uce-chip.on { background: #f97316; border-color: #fff; box-shadow: 0 0 0 2px rgba(249, 115, 22, .45), 0 4px 14px rgba(249, 115, 22, .55); }
 .uce-del {
-  height: 48px; min-width: 58px; padding: 0 14px; border-radius: 13px;
-  border: 1.5px solid rgba(255, 120, 110, .65); background: rgba(185, 28, 28, .94); color: #fff;
-  font-size: 17px; font-weight: 700; touch-action: manipulation;
+  width: 100%; height: 52px; padding: 0; border-radius: 15px;
+  border: 1.5px solid rgba(255, 120, 110, .7); background: rgba(185, 28, 28, .95); color: #fff;
+  font-size: 18px; font-weight: 800; touch-action: manipulation;
+  display: inline-flex; align-items: center; justify-content: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
 }
 .uce-del:active { background: #dc2626; }
 .uce-x {
-  width: 48px; height: 48px; padding: 0; border-radius: 13px;
-  border: 1.5px solid rgba(255, 255, 255, .2); background: #1a2539; color: #fff;
-  font-size: 24px; font-weight: 700; line-height: 1; display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation;
+  width: 100%; height: 52px; padding: 0; border-radius: 15px;
+  border: 1.5px solid rgba(255, 255, 255, .28); background: rgba(20, 28, 42, .95); color: #fff;
+  font-size: 26px; font-weight: 700; line-height: 1; display: inline-flex; align-items: center; justify-content: center; touch-action: manipulation;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
 }
-/* 수정 바가 열린 동안 하단 도로명 알약·경유 취소는 잠시 숨겨 겹침 0 */
+/* 스택이 열린 동안 하단 도로명 알약·경유 취소는 잠시 숨겨 겹침 0 */
 body.uce-open #roadPill { display: none; }
 body.uce-open .wp-clear-float { display: none; }
 body.uce-open .toast { bottom: 148px; }
 #simBar:not(.hidden) ~ #btnAddCam { bottom: 112px; }
-#simBar:not(.hidden) ~ #userCamEditBar { bottom: 112px; }
+#simBar:not(.hidden) ~ #userCamEditBar { bottom: 196px; }
 
 /* ---------- 시뮬레이션 바 / 상태줄 ---------- */
 .sim-bar {
@@ -1043,12 +1056,9 @@ body.view3d #mapWrap .pos-baby { transform: rotate(var(--map-rot-inv, 0deg)) sca
   .wp-clear-float { left: calc(var(--sb-w) + 6px); bottom: 136px; }
   #simBar:not(.hidden) ~ #btnAddCam { bottom: 102px; }
   #simBar:not(.hidden) ~ .wp-clear-float { bottom: 186px; }
-  .user-cam-edit { left: calc(var(--sb-w) + 6px); right: 6px; bottom: 52px; transform: none; max-width: none; padding: 8px; border-radius: 16px; }
-  #simBar:not(.hidden) ~ #userCamEditBar { bottom: 102px; }
-  .uce-chip { height: 46px; min-width: 44px; padding: 0 9px; font-size: 17px; }
-  .uce-del { height: 46px; min-width: 52px; padding: 0 10px; font-size: 16px; }
-  .uce-x { width: 46px; height: 46px; }
-  body.uce-open #btnAddCam { visibility: hidden; }
+  /* v62: 모바일 세로 — 세로 스택도 버튼 위(bottom 136px = 버튼 top 128 + 8px)에 76px 폭 그대로 */
+  .user-cam-edit { left: calc(var(--sb-w) + 6px); bottom: 136px; }
+  #simBar:not(.hidden) ~ #userCamEditBar { bottom: 186px; }
   body.uce-open .toast { bottom: 168px; }
   .bb-item { font-size: 12px; }
   .bb-arrive { gap: 3px; }

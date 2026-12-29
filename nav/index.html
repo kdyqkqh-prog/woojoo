@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=61">
+<link rel="stylesheet" href="style.css?v=62">
 </head>
 <body class="theme-light">
 
@@ -264,21 +264,14 @@
   </svg>
 </button>
 
-<!-- v61: 사용자 등록 카메라 제한속도 원터치 수정 바 (칩 1회 탭 → 즉시 저장 · 7초 무입력 시 자동 닫힘 · 큰 칩 48px) -->
+<!-- v62: 사용자 등록 카메라 제한속도 세로 스택 — #btnAddCam 바로 위에서 아래→위로 촤르륵 펼쳐짐 · 30/50/60/100 + 삭제/닫기 (DOM 위→아래: × 삭제 100 60 50 30, 맨 아래 30이 버튼 바로 위) -->
 <div id="userCamEditBar" class="user-cam-edit hidden" role="toolbar" aria-label="내 등록 단속카메라 제한속도 수정">
-  <div class="uce-chips">
-    <button class="uce-chip on" data-lim="0" title="제한속도 없음 · 박스형">박스</button>
-    <button class="uce-chip" data-lim="30" aria-label="30킬로미터">30</button>
-    <button class="uce-chip" data-lim="50" aria-label="50킬로미터">50</button>
-    <button class="uce-chip" data-lim="60" aria-label="60킬로미터">60</button>
-    <button class="uce-chip" data-lim="70" aria-label="70킬로미터">70</button>
-    <button class="uce-chip" data-lim="80" aria-label="80킬로미터">80</button>
-    <button class="uce-chip" data-lim="90" aria-label="90킬로미터">90</button>
-    <button class="uce-chip" data-lim="100" aria-label="100킬로미터">100</button>
-    <button class="uce-chip" data-lim="110" aria-label="110킬로미터">110</button>
-  </div>
-  <button id="uceDel" class="uce-del" title="이 카메라 삭제">삭제</button>
   <button id="uceClose" class="uce-x" title="닫기" aria-label="닫기">×</button>
+  <button id="uceDel" class="uce-del" title="이 카메라 삭제">삭제</button>
+  <button class="uce-chip" data-lim="100" aria-label="100킬로미터">100</button>
+  <button class="uce-chip" data-lim="60" aria-label="60킬로미터">60</button>
+  <button class="uce-chip" data-lim="50" aria-label="50킬로미터">50</button>
+  <button class="uce-chip" data-lim="30" aria-label="30킬로미터">30</button>
 </div>
 
 <!-- 좌하단: 데이터 상태 -->
@@ -464,6 +457,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=61"></script>
+<script src="app.js?v=62"></script>
 </body>
 </html>

@@ -63,7 +63,8 @@
   }
   /* 📷 v61: 사용자 등록 단속카메라 — 좌하단 고스트 버튼으로 운전 중 추가 · 제한속도 원터치 수정 · 이 기기 localStorage(nav_user_cams_v1) */
   const USER_CAM_KEY = 'nav_user_cams_v1';
-  const USER_CAM_LIMS = [0, 30, 50, 60, 70, 80, 90, 100, 110]; // 0 = 박스형(제한속도 없음)
+  const USER_CAM_SPEEDS = [30, 50, 60, 100]; // v62: 세로 스택에 보여 주는 제한속도 4개(30·50·60·100)
+  const USER_CAM_LIMS = [0, 30, 50, 60, 70, 80, 90, 100, 110]; // 0 = 박스형(제한속도 없음) · v61에 저장된 70·80·90·110도 그대로 읽어 들인다
   const USER_CAM_AUTO_CLOSE_MS = 7000; // 아무 입력 없으면 자동 닫힘(카메라는 유지)
   const USER_CAM_SAVE_CLOSE_MS = 900;  // 속도 칩 선택 후 자동 닫힘
   function loadUserCams() {
@@ -1190,7 +1191,7 @@
     const c = userCamById(id);
     if (!c) return;
     lim = Number(lim);
-    if (USER_CAM_LIMS.indexOf(lim) < 0) lim = 0;
+    if (lim !== 0 && USER_CAM_SPEEDS.indexOf(lim) < 0) lim = 0; // v62: 스택의 30·50·60·100만 허용(0=박스형 유지)
     c.lim = lim;
     saveUserCams();
     refreshUserCams();
@@ -6850,6 +6851,7 @@
     window.__nav59 = { version: 59, overpassKind: overpassArrowKind, arrowSvg: TURN_ARROW_SVG, describe: describeManeuver, buildTurnSvg: buildTurnSvg, buildOverpassSvg: buildOverpassSvg, overpassIconBody: overpassIconBody, overpassIconSvg: overpassIconSvg, shortBlockText: shortBlockText, updateTurnCard: updateTurnCard, setTurnArrow: setTurnArrow, setTurnDiagram: setTurnDiagram, continueNoWp: continueToDestWithoutWaypoints, restoreBase: restoreBaseRoute, wpDestKey: wpDestKey, clearFloat: wpClearFloatAction }; // v59 진단·검증용
     window.__nav60 = { version: 60, loadMobile: loadMobileBox, mobile: () => S.mobileCams, mobileIndex: () => S.mobileIndex, mobileKind: camMobileKind, camTuple: camTuple, camIcon: camIcon, isWarn: isWarnCam, dedup: dedupCameras, updateCameraHud: updateCameraHud, loadRouteCameras: loadRouteCameras, renderInfo: renderInfo, renderMapCameras: renderMapCameras }; // v60 이동식·박스형 진단·검증용
     window.__nav61 = { version: 61, key: USER_CAM_KEY, lims: USER_CAM_LIMS, add: userCamAdd, openEdit: openUserCamEdit, closeEdit: closeUserCamEdit, setLim: setUserCamLim, del: deleteUserCam, refresh: refreshUserCams, load: loadUserCams, save: saveUserCams, autoCloseMs: USER_CAM_AUTO_CLOSE_MS, saveCloseMs: USER_CAM_SAVE_CLOSE_MS, get list() { return S.userCams; }, get editId() { return S.userCamEdit.id; } }; // v61 사용자 등록 카메라 진단·검증용
+    window.__nav62 = { version: 62, key: USER_CAM_KEY, speeds: USER_CAM_SPEEDS, lims: USER_CAM_LIMS, add: userCamAdd, openEdit: openUserCamEdit, closeEdit: closeUserCamEdit, setLim: setUserCamLim, del: deleteUserCam, refresh: refreshUserCams, load: loadUserCams, save: saveUserCams, autoCloseMs: USER_CAM_AUTO_CLOSE_MS, saveCloseMs: USER_CAM_SAVE_CLOSE_MS, get list() { return S.userCams; }, get editId() { return S.userCamEdit.id; } }; // v62 세로 스택(30·50·60·100) 진단·검증용
     window.__navSz = { buildSchoolZones: buildSchoolZones, findSchoolZone: findSchoolZone, updateSchoolZoneHud: updateSchoolZoneHud, drawSchoolZoneLines: drawSchoolZoneLines, clearSchoolZoneLines: clearSchoolZoneLines }; // v47 진단·검증용
   }
 
