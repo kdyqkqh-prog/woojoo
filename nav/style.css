@@ -289,6 +289,9 @@ body.sb-collapsed .sidebar { display: none; }
 }
 .tc-svg { flex: none; width: 48px; display: flex; align-items: center; justify-content: center; }
 .tc-svg svg { display: block; width: 46px; height: auto; } /* v46: 54×51 → 46×43 */
+/* v58: 아래 카드 고가도로 다이어그램은 조금 더 넓게 */
+.tc-svg.ovp { width: 58px; }
+.tc-svg.ovp svg { width: 56px; }
 .tc-list { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 1px 0; gap: 2px; }
 .tl-row { display: flex; align-items: center; gap: 4px; }
 .tl-row .tl-txt { display: flex; flex-direction: column; line-height: 1.12; min-width: 0; }
@@ -923,6 +926,9 @@ body.view3d #mapWrap .pos-baby { transform: rotate(var(--map-rot-inv, 0deg)) sca
   .tc-diagram { min-height: 54px; padding: 3px 5px 3px 3px; gap: 4px; border-radius: 9px; }
   .tc-svg { width: 44px; }
   .tc-svg svg { width: 42px; }
+  .tc-svg.ovp { width: 52px; }
+  .tc-svg.ovp svg { width: 50px; }
+  .turn-ovp { left: 32px; top: 46px; font-size: 10px; padding: 1px 5px 2px; }
   .tl-row { gap: 4px; }
   .tl-row .tl-txt b { font-size: 12px; }
   .tl-turn .tl-txt b { font-size: 12px; }

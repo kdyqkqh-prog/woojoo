@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>제로 웹내비 · 테슬라</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
-<link rel="stylesheet" href="style.css?v=57">
+<link rel="stylesheet" href="style.css?v=58">
 </head>
 <body class="theme-light">
 
@@ -253,7 +253,7 @@
 </div>
 
 <!-- v57: 경유지가 있을 때 지도 왼쪽 아래 '경유 취소' 알약 버튼 (누르면 경유지 전부 삭제 + 즉시 재계산) -->
-<button id="wpClearFloat" class="wp-clear-float hidden" title="경유지 모두 삭제하고 경로 다시 계산">경유 취소</button>
+<button id="wpClearFloat" class="wp-clear-float hidden" title="경유지를 빼고 원래 목적지로 계속 안내" aria-label="경유지를 빼고 원래 목적지로 계속 안내">경유 취소</button>
 
 <!-- 좌하단: 데이터 상태 -->
 <div id="statusLine" class="status-line">카메라 데이터 불러오는 중…</div>
@@ -438,6 +438,6 @@
 </script>
 <script src="https://dapi.kakao.com/v2/maps/sdk.js?appkey=6d96e9014989d23353d8cf579f34d43e&libraries=services&autoload=false"
   onerror="window.__navKakaoError='카카오 SDK 스크립트를 불러오지 못했습니다';"></script>
-<script src="app.js?v=57"></script>
+<script src="app.js?v=58"></script>
 </body>
 </html>

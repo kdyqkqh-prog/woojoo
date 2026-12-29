@@ -980,9 +980,11 @@
   }
   function isOverpassManeuver(m) {
     if (!m) return false;
+    const t = Number(m.kakaoType);
+    if (t === 15 || t === 16 || t === 17) return false; // v58: 지하차도 진입(15)·고가/지하 옆길(16/17)은 고가 위 주행 아님
     const txt = String(m.kakaoGuidance || '') + ' ' + String(m.kakaoName || '') + ' ' + String(m.road || '');
     if (/옆길|지하차도/.test(txt)) return false;
-    if (Number(m.kakaoType) === 14) return true;
+    if (t === 14) return true;
     return /고가/.test(txt);
   }
   function isUnderpassManeuver(m) {
@@ -990,6 +992,22 @@
     const txt = String(m.kakaoGuidance || '') + ' ' + String(m.kakaoName || '') + ' ' + String(m.road || '');
     if (Number(m.kakaoType) === 15) return true;
     return /지하차도/.test(txt);
+  }
+  // v58: 고가도로 전용 화살표 종류 — 'enter'(고가도로 진입·고가 위 직진) | 'side'(고가 옆길로 빠짐) | ''
+  //  카카오 guides.type: 14 고가도로 진입 · 15 지하차도 진입 · 16 고가도로 옆길 · 17 지하차도 옆길 (지하차도는 제외)
+  //  타입이 없어도 안내 문구에 '고가' + '옆길/진출' 이면 옆길, '고가' 만 있으면 진입으로 본다.
+  function overpassArrowKind(m) {
+    if (!m) return '';
+    const t = Number(m.kakaoType);
+    const txt = String(m.kakaoGuidance || '') + ' ' + String(m.kakaoName || '') + ' ' + String(m.road || '');
+    if (t === 15 || t === 17 || /지하차도/.test(txt)) return '';
+    const sideTxt = /옆길|진출|빠지는|빠져/.test(txt);
+    const enterTxt = /진입|올라|들어/.test(txt);
+    if (/고가/.test(txt) && sideTxt) return 'side';
+    if (t === 16) return 'side';
+    if (t === 14) return 'enter';
+    if (/고가/.test(txt) && enterTxt) return 'enter';
+    return '';
   }
   // 현재 진행거리(prog) 시점에 고가도로 위를 달리고 있는지 — 앞선 안내(고가 진입/옆길·지하차도)로 추정
   function onOverpassAt(prog) {
@@ -1778,11 +1796,24 @@
     // v39: Y자 갈림길 전용 — 진행할 가지는 진하게 + 화살촉, 반대 가지는 흐리게
     fork_right: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V15 Q12 12 9.5 10 L5 5.5" opacity=".3"/><path d="M12 21 V15 Q12 12 14.5 10 L19 5.5"/><path d="M13.9 5.2 L19.5 4.5 L18.8 10.1"/></svg>',
     fork_left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21 V15 Q12 12 14.5 10 L19 5.5" opacity=".3"/><path d="M12 21 V15 Q12 12 9.5 10 L5 5.5"/><path d="M10.1 5.2 L4.5 4.5 L5.2 10.1"/></svg>',
+    // v58: 고가도로 진입 — 위·직진 메인 굵은 파란 화살표 + 옆으로 갈라지는 얇은 회색 옆길 가지 (티맵식 분기 오버패스)
+    overpass_enter: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" data-kind="overpass-enter-right"><path d="M12 18.2 Q12 16.2 14.2 15.2 L19 12.8" stroke="#94a3b8" stroke-width="1.5" opacity=".9"/><path d="M16.1 11.8 L19.8 12.4 L18.1 15.7" stroke="#94a3b8" stroke-width="1.5" opacity=".9"/><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5"/></svg>',
+    overpass_enter_left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" data-kind="overpass-enter-left"><path d="M12 18.2 Q12 16.2 9.8 15.2 L5 12.8" stroke="#94a3b8" stroke-width="1.5" opacity=".9"/><path d="M7.9 11.8 L4.2 12.4 L5.9 15.7" stroke="#94a3b8" stroke-width="1.5" opacity=".9"/><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5"/></svg>',
+    // v58: 고가도로 옆길 — 위로 올라가는 고가 직진은 회색, 옆으로 빠지는 옆길만 굵은 파란 화살표
+    overpass_side_right: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" data-kind="overpass-side-right"><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5" stroke="#94a3b8" stroke-width="2.0" opacity=".8"/><path d="M12 21 V18.6 Q12 16.6 14.2 15.7 L19 13.5" stroke="currentColor" stroke-width="2.8"/><path d="M15.9 12.1 L19.8 13.2 L17.8 16.7" stroke="currentColor" stroke-width="2.6"/></svg>',
+    overpass_side_left: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" data-kind="overpass-side-left"><path d="M12 21 V4 M5.5 10.5 L12 4 L18.5 10.5" stroke="#94a3b8" stroke-width="2.0" opacity=".8"/><path d="M12 21 V18.6 Q12 16.6 9.8 15.7 L5 13.5" stroke="currentColor" stroke-width="2.8"/><path d="M8.1 12.1 L4.2 13.2 L6.2 16.7" stroke="currentColor" stroke-width="2.6"/></svg>',
     arrive: '<svg viewBox="3 2 18 20.5" fill="none" stroke="currentColor" stroke-width="2.6"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.8" fill="currentColor" stroke="none"/></svg>'
   };
   function setTurnArrow(key) {
     const el = $('turnArrow');
     if (el) el.innerHTML = TURN_ARROW_SVG[key] || TURN_ARROW_SVG.straight;
+  }
+  // v58: 아래 카드 다이어그램 교체 — 고가도로 다이어그램이면 .ovp 클래스로 살짝 넓혀 보이게
+  function setTurnDiagram(svgHtml) {
+    const box = $('turnSvg');
+    if (!box) return;
+    box.innerHTML = svgHtml || '';
+    box.classList.toggle('ovp', /data-kind="overpass-/.test(svgHtml || ''));
   }
 
   /* ---------------- 경로 계산 · 해석 ---------------- */
@@ -1800,7 +1831,20 @@
       (bx + px).toFixed(1) + ',' + (by + py).toFixed(1) + ' ' +
       (bx - px).toFixed(1) + ',' + (by - py).toFixed(1) + '" fill="' + col + '"' + (extra || '') + '/>';
   }
+  // v58: 고가도로 진입/옆길이면 모양 화살표(overpass_*)로 바꾸고 문구를 '고가도로 진입' / '고가도로 옆길' 로 통일
   function describeManeuver(m) {
+    const d = describeManeuverCore(m);
+    const ok = (d && d.kind !== 'arrive' && !d.merge && m && m.type !== 'merge') ? overpassArrowKind(m) : '';
+    if (ok) {
+      const left = String(m.modifier || '').indexOf('left') >= 0;
+      d.ovp = ok;
+      d.arrowKey = ok === 'enter' ? (left ? 'overpass_enter_left' : 'overpass_enter') : (left ? 'overpass_side_left' : 'overpass_side_right');
+      d.verb = ok === 'enter' ? '고가도로 진입' : '고가도로 옆길';
+      d.side = null;
+    }
+    return d;
+  }
+  function describeManeuverCore(m) {
     const mod = m.modifier || 'straight';
     // 좌/우 회전 계열에만 방향 단어를 둔다 (유턴·직진·회전교차로 등은 null)
     const side = { left: '왼쪽', right: '오른쪽', 'slight left': '왼쪽', 'slight right': '오른쪽' }[mod] || null;
@@ -2133,16 +2177,18 @@
   }
 
   // 경로 위 dist 지점의 진행 방향 변화각(도): + 오른쪽(시계) / - 왼쪽.
-  // guides 문구에 방향이 없는 유형(14~17 등)의 좌우 판정 보조용. (60도 이상만 분명한 방향으로 본다)
-  function kakaoGeoDirAt(line, cum, dist) {
+  // guides 문구에 방향이 없는 유형(14~17 등)의 좌우 판정 보조용. (기본 60도 이상만 분명한 방향으로 본다)
+  // v58: 고가도로·지하차도 진입/옆길(14~17)은 완만한 분기(28도)도 좌/우로 판정
+  function kakaoGeoDirAt(line, cum, dist, minDeg) {
     const total = cum[cum.length - 1] || 0;
     if (total < 40) return '';
     const route = { line: line, cum: cum, totalDist: total };
     const a = pointAtDist(route, Math.max(0, dist - 18));
     const b = pointAtDist(route, Math.min(total, dist + 18));
     const d = shortestDelta(a.heading, b.heading);
-    if (d >= 60) return 'right';
-    if (d <= -60) return 'left';
+    const th = minDeg == null ? 60 : minDeg;
+    if (d >= th) return 'right';
+    if (d <= -th) return 'left';
     return '';
   }
 
@@ -2214,7 +2260,7 @@
         const expected = (secStart + gsum) * scale;
         const gx = Number(g.x), gy = Number(g.y);
         let dist = kakaoGuideDist(line, cum, expected, gx, gy);
-        const map = kakaoGuideToManeuver(t, g.guidance, kakaoGeoDirAt(line, cum, dist));
+        const map = kakaoGuideToManeuver(t, g.guidance, kakaoGeoDirAt(line, cum, dist, (t >= 14 && t <= 17) ? 28 : 60));
         if (map.type === 'arrive') dist = geoTotal;
         // 같은 지점의 중복 안내는 건너뜀 (도착 안내는 유지)
         // v52: 경유지(continue) 지점과 같은 위치에 유턴·회전 안내가 겹치면 회전 안내를 남긴다
@@ -2328,6 +2374,8 @@
       route.dest = dest;
       route.via = wps.slice();
       route.viaCount = wps.length;
+      // v58: 경유지 없는 루트를 스냅샷으로 남겨 둔다 — 경유 취소 후 재계산이 실패해도 원래 목적지로 계속 안내
+      if (!wps.length) { S.origRoute = route; S.origDestKey = wpDestKey(dest); }
       S.route = route;
       S.progress = 0;
       const wasNavActive = S.navActive; // v57: 안내 시작 시 왼쪽 메뉴 자동 접기 판별
@@ -2357,7 +2405,16 @@
           });
         } catch (e) { /* noop */ }
       }
-      fitRoute(route);
+      if (!opts.keepNavView) fitRoute(route);
+      if (opts.keepNavView) {
+        // v58: 경유 취소 후 — 경로 전체 맞춤으로 튀지 않고 주행 추종 뷰·안내를 그대로 이어 간다
+        followStopAnim();
+        S.overview = false;
+        S.follow = true;
+        S.userZoom = null;
+        applyFollowView(S.pos.lat, S.pos.lng, drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed));
+        updateRecenter();
+      }
       drawWaypointMarkers();
       // 출발 멘트를 먼저 시작해 보호 가드를 세운 뒤 턴 카드·첫 회전 안내를 검사 (첫 회전 안내가 멘트를 끊지 않게)
       if (!S.sim.on && !opts.noStartVoice) announceStartVoice(route);
@@ -3225,9 +3282,47 @@
   function shortBlockText(desc, k) {
     if (desc.kind === 'arrive') return '목적지';
     if (desc.merge) return '후 합류'; // v45: 합류 목록 행은 "<거리> 후 합류"
+    if (desc.ovp) return (k > 0 ? (k + 1) + '번째 블록 ' : '앞 ') + desc.verb; // v58: 앞 고가도로 진입 · 앞 고가도로 옆길
     if (desc.kind === 'straight') return k > 0 ? (k + 1) + '번째 블록 직진' : '계속 직진';
     if (k === 0) return '앞 ' + desc.verb; // v45: "바로" 제거 · "앞" 유지
     return (k + 1) + '번째 블록 ' + desc.verb;
+  }
+
+  // v58: 고가도로 전용 미니 다이어그램 (아래 카드 미리보기·교차로 다이어그램 공용)
+  //  · 진입: 위·직진 고가 본선 = 흰 굵은 길 + 노란 화살촉(글로우), 옆으로 갈라지는 옆길 = 회색 얇은 길
+  //  · 옆길: 위로 올라가는 고가 직진 = 회색, 옆으로 빠지는 옆길 = 흰 굵은 길 + 노란 화살촉
+  function buildOverpassSvg(key) {
+    const W = 132, H = 124, KY = H / 184;
+    const Y = (y) => Math.round(y * KY * 10) / 10;
+    const carX = 66, carY = Y(170);
+    const splitY = Y(84), shoulderY = Y(48), endY = Y(24);
+    const kind = String(key || '').indexOf('overpass_side') === 0 ? 'side' : 'enter';
+    const toRight = String(key || '').indexOf('left') < 0;
+    const sideName = toRight ? 'right' : 'left';
+    const branchPath = toRight
+      ? 'M' + carX + ' ' + splitY + ' Q' + carX + ' ' + Y(64) + ' ' + (carX + 18) + ' ' + shoulderY + ' L' + (W - 28) + ' ' + endY
+      : 'M' + carX + ' ' + splitY + ' Q' + carX + ' ' + Y(64) + ' ' + (carX - 18) + ' ' + shoulderY + ' L28 ' + endY;
+    const branchTip = toRight
+      ? { x: W - 28 + 6, y: endY - 6, dx: (W - 28) - (carX + 18), dy: endY - shoulderY }
+      : { x: 28 - 6, y: endY - 6, dx: 28 - (carX - 18), dy: endY - shoulderY };
+    const straightPath = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + Y(39);
+    const strTipY = Y(26);
+    const stem = 'M' + carX + ' ' + carY + ' L' + carX + ' ' + splitY;
+    const carPoly = '<polygon points="' + (carX - 8) + ',' + (carY + 7) + ' ' + carX + ',' + (carY - 5) + ' ' + (carX + 8) + ',' + (carY + 7) + '" fill="#ffd43b" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round"/>';
+    const boldPath = (d) => '<path d="' + d + '" fill="none" stroke="#ffd43b" stroke-width="25" stroke-linecap="round" stroke-linejoin="round" opacity=".24"/>' +
+      '<path d="' + d + '" fill="none" stroke="#6f7a8b" stroke-width="19" stroke-linecap="round" stroke-linejoin="round" opacity=".55"/>' +
+      '<path d="' + d + '" fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>';
+    const dimPath = (d, w) => '<path d="' + d + '" fill="none" stroke="#667080" stroke-width="' + w + '" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/>';
+    const mainHead = (tx, ty, dx, dy, s, col) => forkArrowHead(tx, ty, dx, dy, s, col, s > 12 ? ' stroke="#ffffff" stroke-width="1.6" stroke-linejoin="round"' : ' opacity=".65"');
+    let body = '';
+    if (kind === 'enter') {
+      body = dimPath(branchPath, 9) + mainHead(branchTip.x, branchTip.y, branchTip.dx, branchTip.dy, 11, '#667080') +
+        boldPath(straightPath) + mainHead(carX, strTipY, 0, -1, 15, '#ffd43b') + carPoly;
+    } else {
+      body = dimPath(straightPath, 9) + mainHead(carX, strTipY, 0, -1, 11, '#667080') +
+        boldPath(stem) + boldPath(branchPath) + mainHead(branchTip.x, branchTip.y, branchTip.dx, branchTip.dy, 15, '#ffd43b') + carPoly;
+    }
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" data-kind="overpass-' + kind + '-' + sideName + '">' + body + '</svg>';
   }
 
   // SVG 교차로 미니 다이어그램 (IMG_2863 스타일)
@@ -3238,6 +3333,8 @@
     const carX = 66, carY = Y(170);
     const topY = Y(46), bendY = Y(104);
     const mod = (next && next.modifier) || 'straight';
+    // v58: 고가도로 진입/옆길 maneuver → 전용 고가도로 다이어그램
+    if (desc && String(desc.arrowKey || '').indexOf('overpass_') === 0) return buildOverpassSvg(desc.arrowKey);
     // v39: 갈림길·진입로·출구(fork / on ramp / off ramp) → Y자 분기 다이어그램
     //   진행할 가지 = 밝은 흰색 본선 + 노란 화살촉(뒤에 노란 글로우), 반대 가지 = 어두운 반투명 회색
     const isFork = !!(next && (next.type === 'fork' || next.type === 'on ramp' || next.type === 'off ramp') && /left|right/.test(mod));
@@ -3606,8 +3703,12 @@
     card.classList.remove('hidden');
     updateTurnAdvance(); // v57: 전환 후 즉시 다음 step 으로 넘겼는지 반영
     const next = findNextManeuver(turnEffectiveProgress());
+    const ovpKindNow = next ? overpassArrowKind(next) : '';
     const ovpEl = $('turnOvp');
-    if (ovpEl) ovpEl.classList.toggle('hidden', !(next && next.type !== 'arrive' && isOverpassManeuver(next))); // v57: 고가 진입·주행 step 이면 화살표 아래 '고가' 배지
+    if (ovpEl) { // v58: 고가 진입/옆길 화살표 아래 배지 — '고가 진입' / '고가 옆길'
+      ovpEl.classList.toggle('hidden', !ovpKindNow);
+      if (ovpKindNow) ovpEl.textContent = ovpKindNow === 'enter' ? '고가 진입' : '고가 옆길';
+    }
     if (!next) {
       hideLaneBar();
       setTurnArrow('arrive');
@@ -3615,7 +3716,7 @@
       $('turnSub').textContent = S.destination ? shortDestName(S.destination) : '';
       $('turnDistNum').textContent = '0';
       $('turnDistUnit').textContent = 'm';
-      $('turnSvg').innerHTML = buildTurnSvg(null, { kind: 'arrive' }, 0, []);
+      setTurnDiagram(buildTurnSvg(null, { kind: 'arrive' }, 0, []));
       $('turnList').innerHTML = '<div class="tl-row tl-turn"><div class="tl-txt"><b>도착</b><span>목적지</span></div></div>';
       $('tcBody').classList.add('hidden');
       updateRoadPill();
@@ -3645,13 +3746,18 @@
       // v45: 합류 지점 — "N m 후 합류" 를 카드 메인으로 선명하게
       main = fmtDist(d) + ' 후 합류';
       sub = kg || ((desc.side ? desc.side + ' 합류' : '') + (next.road ? (desc.side ? ' · ' : '') + next.road : ''));
-    } else if (shopPhrase(next, desc)) {
+    } else if (!desc.ovp && shopPhrase(next, desc)) {
       // 코너 상가명이 있으면 그것을 메인으로, 카카오 방면 안내는 아래 줄에 함께
       main = shopPhrase(next, desc);
       sub = kg;
     } else if (kg) {
       // v39: 카카오 guides.guidance(예: "남양산IC 구포 방면 우회전")를 턴 카드 메인으로
       main = kg;
+      sub = '';
+    } else if (desc.ovp) {
+      // v58: 고가도로 진입/옆길 문구 (카카오 기본 문구가 빈 경우)
+      main = blockManeuverText(desc, k).screen;
+      if (next.road) main += ' · ' + next.road;
       sub = '';
     } else if (desc.kind === 'straight') {
       main = k > 0 ? (k + 1) + '번째 블록 직진' : '계속 직진';
@@ -3679,7 +3785,7 @@
     //      ② 없으면 그 다음 방향(afterNext) 미리보기, ③ 둘 다 없으면 숨김
     const body = $('tcBody');
     if (shown.length > 0) {
-      $('turnSvg').innerHTML = buildTurnSvg(next, desc, d, shown);
+      setTurnDiagram(buildTurnSvg(next, desc, d, shown));
       $('turnList').innerHTML = buildTurnList(next, desc, d, k, shown);
       body.classList.remove('hidden');
     } else {
@@ -3690,7 +3796,7 @@
       if (afterNext) {
         const aDesc = describeManeuver(afterNext);
         const aD = Math.max(0, afterNext.dist - next.dist);
-        $('turnSvg').innerHTML = buildTurnSvg(afterNext, aDesc, aD, []);
+        setTurnDiagram(buildTurnSvg(afterNext, aDesc, aD, []));
         $('turnList').innerHTML = buildTurnList(afterNext, aDesc, aD, 0, [], true);
         body.classList.remove('hidden');
       } else {
@@ -5566,18 +5672,80 @@
     scheduleWpRecompute();
   }
 
-  // v57: 지도 좌하단 '경유 취소' — 경유지 전부 삭제 + 즉시 경로 재계산
+  // v58: 경유 취소 — 경유지를 지우고 '원래 목적지'로 안내를 끊지 않고 계속 진행
+  //  · 주행 중이면: 현재 위치 → 원래 목적지(S.destination) 로 경유지 없이 바로 재계산(주행 뷰·턴 카드 유지 · S.navActive 는 항상 true)
+  //  · 재계산이 실패해도: 경유지 추가 전 저장해 둔 경유지 없는 루트(S.origRoute)로 즉시 복원해 안내 계속
+  function wpDestKey(d) {
+    return d ? String(d.name || '') + '|' + Number(d.lat).toFixed(5) + ',' + Number(d.lng).toFixed(5) : '';
+  }
   function wpClearFloatAction() {
-    if (!WP_LIST.length) return;
     const had = WP_LIST.length;
+    if (!had) return;
     WP_LIST = [];
     clearTimeout(S.wpRecomputeTimer);
     resetWpAddForm();
     renderWaypoints();
     drawWaypointMarkers();
     positionWpPanel();
-    toast('경유지 ' + had + '곳을 모두 삭제했습니다', 1600);
-    if (S.destination) applyWaypoints(true); // 데바운스 없이 바로 재계산
+    const dest = S.destination;
+    const navigating = !!(S.navActive && dest && S.route);
+    toast(navigating ? '경유지를 빼고 원래 목적지로 계속 안내합니다' : ('경유지 ' + had + '곳을 모두 삭제했습니다'), 2200);
+    if (!dest) return;
+    if (!navigating) { applyWaypoints(true); return; } // 주행 중이 아니면 기존처럼 경로만 다시 계산
+    return continueToDestWithoutWaypoints(dest);
+  }
+
+  function continueToDestWithoutWaypoints(dest) {
+    if (!dest || S.wpClearing) return Promise.resolve(null);
+    S.wpClearing = true;
+    return computeRoute(dest, null, { noStartVoice: true, waypoints: [], keepNavView: true, fromCancelWp: true })
+      .catch(() => null)
+      .then((rt) => {
+        S.wpClearing = false;
+        if (rt) return rt;
+        // 재계산 실패 → 이전(경유지 없던) 루트로 즉시 복원 · 안내(S.navActive) 끊지 않음
+        if (S.navActive && S.destination === dest && restoreBaseRoute(dest)) {
+          toast('경로를 새로 받지 못해 기존 루트로 계속 안내합니다', 2200);
+        }
+        return null;
+      });
+  }
+
+  function restoreBaseRoute(dest) {
+    const base = S.origRoute;
+    if (!base || !base.line || base.line.length < 2) return false;
+    if (S.origDestKey && dest && S.origDestKey !== wpDestKey(dest)) return false;
+    S.route = base;
+    base.dest = dest || base.dest;
+    base.via = []; base.viaCount = 0;
+    const p = projectToLine(S.pos.lat, S.pos.lng, base.line, base.cum);
+    S.progress = (p && p.lateral <= 120) ? clamp(p.dist, 0, base.totalDist) : 0;
+    S.routeSource = base.routeSource || S.routeSource;
+    base.originWasFallback = !(S.pos && S.pos.source === 'gps');
+    S.progDrawn = -1;
+    S.roadGeo = null;
+    S.ann = { man: new Set(), cam: new Set(), over: new Set(), camPass: new Set(), camWatched: null, arrived: false };
+    S.offRouteSince = 0;
+    resetTurnAdvance();
+    drawRoute(base);
+    renderMapCameras();
+    drawCorridorMarkers();
+    drawWaypointMarkers();
+    if (S.navActive) {
+      S.overview = false;
+      S.follow = true;
+      S.userZoom = null;
+      followStopAnim();
+      applyFollowView(S.pos.lat, S.pos.lng, drivingZoom(S.sim.on ? S.sim.speed : S.pos.speed));
+      updateRecenter();
+    }
+    updateTurnCard();
+    updateBottomBar();
+    updateCameraHud(S.sim.on ? S.sim.speed : S.pos.speed);
+    loadRouteCameras(base);
+    loadRouteSchoolZones(base);
+    prefetchShops(base);
+    return true;
   }
 
   // 추가·제거·순서 이동 뒤 목적지가 있으면 잠깐 모아서 자동 재계산
@@ -6412,6 +6580,7 @@
     window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime, dedup: dedupCameras, dir: extractCamDir, sideTag: camSideTag, icon: camIcon, dirBadge: updateCamDirBadge, proj: projectToLine, mobileTag: camMobileTag, isWarn: isWarnCam, levelTag: camLevelTag, levelConflict: camLevelConflict, onOverpassAt: onOverpassAt, isOverpassManeuver: isOverpassManeuver, rampZone: inRampZone }; // v37 진단용 · v40 통과 차임 · v48 60m 중복 병합 · v56 방향 라벨/반대 차선 · v57 박스형/고가 층 구분/램프 보호
     window.__navWp = { get list() { return WP_LIST; }, max: WP_MAX, markers: () => S.wpMarkers.length, drawMarkers: drawWaypointMarkers, render: renderWaypoints, kmUrl: kmDirectionsUrl, parseKakao: parseKakaoRoute, parseOsrm: parseRoute, remaining: remainingWaypoints, apply: applyWaypoints, addPlace: wpAddPlace, clearFloat: wpClearFloatAction, paintArrows: paintRouteArrows, layoutArrows: layoutRouteArrows }; // v52 경유지·화살표 진단·검증용
     window.__nav57 = { updateTurnCard, setPosition, buildTurnList, turnEffective: turnEffectiveProgress, resetTurnAdv: resetTurnAdvance, updateTurnAdvance, setView3d, toggleVoice, setSidebarCollapsed, wpClearFloat: wpClearFloatAction, drivingZoom, carPivot: CAR_PIVOT, inRampZone }; // v57 진단·검증용
+    window.__nav58 = { overpassKind: overpassArrowKind, arrowSvg: TURN_ARROW_SVG, describe: describeManeuver, buildTurnSvg: buildTurnSvg, buildOverpassSvg: buildOverpassSvg, shortBlockText: shortBlockText, updateTurnCard: updateTurnCard, continueNoWp: continueToDestWithoutWaypoints, restoreBase: restoreBaseRoute, wpDestKey: wpDestKey, clearFloat: wpClearFloatAction, get origRoute() { return S.origRoute; } }; // v58 진단·검증용
     window.__navSz = { buildSchoolZones: buildSchoolZones, findSchoolZone: findSchoolZone, updateSchoolZoneHud: updateSchoolZoneHud, drawSchoolZoneLines: drawSchoolZoneLines, clearSchoolZoneLines: clearSchoolZoneLines }; // v47 진단·검증용
   }
 
