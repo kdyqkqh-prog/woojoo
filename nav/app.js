@@ -161,7 +161,7 @@
     const ky = 110540, kx = Math.cos(lat * Math.PI / 180) * 111320;
     const px = lng * kx, py = lat * ky;
     let bestD2 = Infinity;
-    let best = { dist: 0, lateral: Infinity, lat: lat, lng: lng, seg: 0 };
+    let best = { dist: 0, lateral: Infinity, side: 0, lat: lat, lng: lng, seg: 0 };
     const test = (i) => {
       const a = line[i], b = line[i + 1];
       const ax = a[1] * kx, ay = a[0] * ky, bx = b[1] * kx, by = b[0] * ky;
@@ -173,9 +173,13 @@
       const d2 = (px - qx) * (px - qx) + (py - qy) * (py - qy);
       if (d2 < bestD2) {
         bestD2 = d2;
+        // v56: 진행 방향 기준 부호 있는 횡거리(m) — 오른쪽(+) / 왼쪽(-) (우측통행 → 오른쪽 = 내 차선)
+        const cross = dx * (py - qy) - dy * (px - qx);
+        const segLen = Math.sqrt(L2);
         best = {
           dist: cum[i] + (cum[i + 1] - cum[i]) * t,
           lateral: Math.sqrt(d2),
+          side: segLen > 0 ? -cross / segLen : 0,
           lat: a[0] + (b[0] - a[0]) * t,
           lng: a[1] + (b[1] - a[1]) * t,
           seg: i
@@ -818,26 +822,92 @@
       '<div class="pop-sub">공공데이터포털 기준 · 참고용으로만 사용</div></div>';
   }
 
-  function camIcon(c, small, inRoute) {
+  function camIcon(c, small, inRoute, side) {
     const lim = c[2], t = c[3];
+    const opp = side === 'opp'; // v56: 반대 차선 추정 → 흐리게 + '반대?' 표기 (알림은 그대로 유지)
+    const oppTag = opp ? '<div class="cam-opp-tag">반대?</div>' : '';
     let html;
     if (t === 3) {
-      html = '<div class="cam-ico"><div class="cam-dot"></div></div>';
+      html = '<div class="cam-ico' + (opp ? ' opp' : '') + '"><div class="cam-dot"></div>' + oppTag + '</div>';
     } else {
       const cls = ['cam-badge', 't' + t];
       // v47: 어린이보호구역 안 단속카메라(30km/h·어린이/school)도 빨간 원 · 구간단속(t2) = 보라 · 그 외 = 빨강
       if (small) cls.push('small');
       if (inRoute) cls.push('inroute');
+      if (opp) cls.push('opp');
       let txt;
       if (lim > 0) txt = String(lim);
       else { cls.push('nolim'); txt = (t === 2 ? '구간' : '📷'); }
-      html = '<div class="cam-ico"><div class="' + cls.join(' ') + '">' + txt + '</div></div>';
+      html = '<div class="cam-ico"><div class="' + cls.join(' ') + '">' + txt + '</div>' + oppTag + '</div>';
     }
     return {
       content: html,
       size: new naver.maps.Size(48, 48),
       anchor: new naver.maps.Point(24, 24)
     };
+  }
+
+  /* ---------------- v56: 단속카메라 상행/하행 방향 라벨 + 반대 차선 흐림 ----------------
+     이름(c[5])에 담긴 방향 정보만 뽑아 짧은 라벨로 만든다.
+       A→B / A->B  → '→ B'   (괄호·쉼표 뒤 정리, '방향/방면' 꼬리 제거, 10자 넘으면 말줄임)
+       ○○방면/방향 → '○○방면' / '○○방향'   ('양방향' 은 왕복 표기라 제외)
+       상행/하행    → '상행' / '하행'  (단어 경계만 — '율하행복주택' 같은 오탐 방지)
+     없거나 깨진 이름이면 '' */
+  function camDirTokenBefore(s, idx) {
+    const before = s.slice(0, idx);
+    const op = Math.max(before.lastIndexOf('('), before.lastIndexOf('['));
+    const cl = Math.max(before.lastIndexOf(')'), before.lastIndexOf(']'));
+    let seg;
+    if (op > cl) seg = before.slice(op + 1);            // 괄호 안 문구: '(부산방향)' · '(전화국 사거리 방면)'
+    else seg = before.trim().split(/\s+/).pop() || '';  // 괄호 밖: 바로 앞 낱말 (…대전방향)
+    if (seg.indexOf(',') >= 0) seg = seg.split(',').pop();
+    return seg.replace(/[<>ㅁ·]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function camDirTrim(tok, suf) {
+    let full = tok + suf;
+    if (full.length > 10) {
+      const room = 10 - 1 - suf.length;
+      if (tok.length > room) tok = tok.slice(0, Math.max(1, room)) + '…';
+      full = tok + suf;
+    }
+    return full;
+  }
+  function extractCamDir(name) {
+    const s = String(name || '').trim();
+    if (!s) return '';
+    // 1) A→B / A->B
+    let ai = s.indexOf('→'), al = 1;
+    const a2 = s.indexOf('->');
+    if (a2 >= 0 && (ai < 0 || a2 < ai)) { ai = a2; al = 2; }
+    if (ai >= 0) {
+      let t = s.slice(ai + al);
+      t = t.split(/[\)\]},;\/|]/)[0].trim();
+      t = t.replace(/\s+/g, ' ');
+      t = t.replace(/\s*(방면|방향)$/, '').trim();
+      if (t && !/^양방향?$/.test(t)) {
+        if (t.length > 10) t = t.slice(0, 9) + '…';
+        return '→ ' + t;
+      }
+    }
+    // 2) 상행 / 하행 (단어 경계)
+    if (/(?:^|[\s(])상행(?=$|[\s)])/.test(s)) return '상행';
+    if (/(?:^|[\s(])하행(?=$|[\s)])/.test(s)) return '하행';
+    // 3) ○○방면 / ○○방향 — '양방향'(왕복 표기)은 건너뛴다
+    for (let si = 0; si < 2; si++) {
+      const suf = si === 0 ? '방면' : '방향';
+      for (let i = s.indexOf(suf); i >= 0; i = s.indexOf(suf, i + 1)) {
+        if (/(?:^|[\s(<ㅁ])양$/.test(s.slice(0, i).trimEnd())) continue;
+        const tok = camDirTokenBefore(s, i);
+        if (!tok) continue;
+        return camDirTrim(tok, suf);
+      }
+    }
+    return '';
+  }
+  // 경로선 기준 좌/우(우측통행) 판정: 중앙 4m 이내 = center, 오른쪽 = same(내 차선 쪽), 왼쪽 = opp(반대 차선 추정)
+  function camSideTag(lateral, signed) {
+    if (!(lateral > 4)) return 'center';
+    return signed >= 0 ? 'same' : 'opp';
   }
 
   function openCamPopup(marker, c) {
@@ -872,6 +942,12 @@
             const k = bk[j];
             if (hav(c.lat, c.lng, k.lat, k.lng) <= CAM_DEDUP_M) {
               k.cnt = (k.cnt || 1) + (c.cnt || 1);
+              // v56: 통합 시 방향 라벨이 비어 있지 않은 쪽 이름을 우선 보존 · 우리 차선(same) 쪽이 있으면 그 기준
+              const kd = extractCamDir(k.name), cd = extractCamDir(c.name);
+              if ((cd && !kd) || (c.side === 'same' && k.side === 'opp')) {
+                if (cd || !kd) k.name = c.name;
+                if (c.side) k.side = c.side;
+              }
               merged = true;
               break;
             }
@@ -946,7 +1022,7 @@
       const c = list[i];
       const arr = [c.lat, c.lng, c.lim, c.type, c.cnt, c.name];
       const mk = new naver.maps.Marker({
-        position: toLatLng(c.lat, c.lng), map: S.map, icon: camIcon(arr, small, true), zIndex: 460
+        position: toLatLng(c.lat, c.lng), map: S.map, icon: camIcon(arr, small, true, c.side), zIndex: 460
       });
       naver.maps.Event.addListener(mk, 'click', () => openCamPopup(mk, arr));
       S.corridorMarkers.push(mk);
@@ -2567,7 +2643,7 @@
         if (lat < bb.minLat - padLat || lat > bb.maxLat + padLat || lng < bb.minLng - padLng || lng > bb.maxLng + padLng) continue;
         const p = projectToLine(lat, lng, route.line, route.cum, segIdx);
         if (p.lateral > 150) continue;
-        corridor.push({ lat: lat, lng: lng, lim: c[2], type: c[3], cnt: c[4] || 1, name: c[5] || '', rdist: p.dist, lateral: p.lateral });
+        corridor.push({ lat: lat, lng: lng, lim: c[2], type: c[3], cnt: c[4] || 1, name: c[5] || '', rdist: p.dist, lateral: p.lateral, side: camSideTag(p.lateral, p.side) });
       }
     }
     corridor.sort((a, b) => a.rdist - b.rdist);
@@ -3598,13 +3674,26 @@
     $('camWarnEta').textContent = isPassing ? '0:00' : fmtClock(d / (lim / 3.6));
   }
 
+  // v56: 왼쪽 단속 배지 아래 방향 라벨(→ 일광초교 · 부산방향 · 상행) + 반대 차선 추정이면 '반대?' 칩 · 배지 흐림
+  function updateCamDirBadge(c) {
+    const warn = $('camWarn'), el = $('camWarnDir');
+    if (!warn || !el) return;
+    const dir = extractCamDir(c && c.name);
+    const opp = !!(c && c.side === 'opp');
+    warn.classList.toggle('opp', opp);
+    if (!dir && !opp) { el.classList.add('hidden'); el.innerHTML = ''; return; }
+    el.innerHTML = (opp ? '<span class="cwd-opp">반대?</span>' : '') + (dir ? '<span class="cwd-txt">' + esc(dir) + '</span>' : '');
+    el.classList.remove('hidden');
+  }
+
   function updateCameraHud(speedKmh) {
     // v47: 단속카메라 유무와 무관하게 어린이보호구역 배지도 함께 갱신
     updateSchoolZoneHud(S.progress);
     const warn = $('camWarn');
     if (!S.navActive || !S.route) {
       warn.classList.add('hidden');
-      warn.classList.remove('over', 'section');
+      warn.classList.remove('over', 'section', 'opp');
+      updateCamDirBadge(null);
       resetCamSec();
       setOverspeed(false);
       setSpeedLimitBadge(null);
@@ -3616,7 +3705,8 @@
     const c = findUpcomingCam(S.progress);
     if (!c) {
       warn.classList.add('hidden');
-      warn.classList.remove('over', 'section');
+      warn.classList.remove('over', 'section', 'opp');
+      updateCamDirBadge(null);
       resetCamSec();
       setOverspeed(false);
       setSpeedLimitBadge(null);
@@ -3633,6 +3723,7 @@
     warn.classList.toggle('section', isSection);
     if (isSection) updateCamSecPanel(c, d, lim, isPassing); else resetCamSec();
     warn.classList.remove('hidden');
+    updateCamDirBadge(c);
     setSpeedLimitBadge(lim > 0 ? lim : null);
 
     // v41 최종: 50km/h 이하는 +7% (30→32.1 · 40→42.8 · 50→53.5), 그 초과는 +5km/h (60→65 · 70→75 · 80→85 · 100→105 · 110→115)
@@ -3880,6 +3971,8 @@
       setOverspeed(false);
       setSpeedLimitBadge(null);
       $('camWarn').classList.add('hidden');
+      $('camWarn').classList.remove('opp');
+      updateCamDirBadge(null);
       $('schoolZoneWarn').classList.add('hidden');
       $('schoolZoneWarn').classList.remove('inside');
     }
@@ -4222,7 +4315,8 @@
     if (S.destMarker) { try { S.destMarker.setMap(null); } catch (e) { /* noop */ } S.destMarker = null; }
     if (S.infoWin) { try { S.infoWin.close(); } catch (e) { /* noop */ } }
     $('camWarn').classList.add('hidden');
-    $('camWarn').classList.remove('over', 'section');
+    $('camWarn').classList.remove('over', 'section', 'opp');
+    updateCamDirBadge(null);
     $('schoolZoneWarn').classList.add('hidden');
     $('schoolZoneWarn').classList.remove('inside');
     resetCamSec();
@@ -6100,7 +6194,7 @@
     setInterval(updateBottomBar, 15000);
     setVoiceVol(S.voiceVol); // v37: 저장된 안내 음량을 슬라이더 UI·GainNode 에 반영
     window.__nav = S;
-    window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime, dedup: dedupCameras }; // v37 진단용 · v40 통과 차임 · v48 60m 중복 병합
+    window.__navCam = { play: playCamVoice, limits: CAM_SPD_LIMITS, chime: playCamPassChime, dedup: dedupCameras, dir: extractCamDir, sideTag: camSideTag, icon: camIcon, dirBadge: updateCamDirBadge, proj: projectToLine }; // v37 진단용 · v40 통과 차임 · v48 60m 중복 병합 · v56 방향 라벨/반대 차선
     window.__navWp = { get list() { return WP_LIST; }, max: WP_MAX, markers: () => S.wpMarkers.length, drawMarkers: drawWaypointMarkers, render: renderWaypoints, kmUrl: kmDirectionsUrl, parseKakao: parseKakaoRoute, parseOsrm: parseRoute, remaining: remainingWaypoints, apply: applyWaypoints, addPlace: wpAddPlace, paintArrows: paintRouteArrows, layoutArrows: layoutRouteArrows }; // v52 경유지·화살표 진단·검증용
     window.__navSz = { buildSchoolZones: buildSchoolZones, findSchoolZone: findSchoolZone, updateSchoolZoneHud: updateSchoolZoneHud, drawSchoolZoneLines: drawSchoolZoneLines, clearSchoolZoneLines: clearSchoolZoneLines }; // v47 진단·검증용
   }
